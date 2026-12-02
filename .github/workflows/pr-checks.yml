@@ -25,7 +25,7 @@ jobs:
         id: detect
         run: |
           BASE_REF="origin/${{ github.base_ref }}"
-          git fetch origin "${{ github.base_ref }}" --depth=1
+          git fetch origin "${{ github.base_ref }}"
 
           CHANGED=$(git diff --name-only --diff-filter=ACMR "$BASE_REF"...HEAD)
           echo "Changed files:"
@@ -84,7 +84,7 @@ jobs:
       - name: Run structural validation
         run: |
           BASE_REF="origin/${{ github.base_ref }}"
-          git fetch origin "${{ github.base_ref }}" --depth=1
+          git fetch origin "${{ github.base_ref }}"
           python scripts/validate_pr.py --base-ref "$BASE_REF"
 
   # ─── Lint with ruff (runs independently) ─────────────────────────────
