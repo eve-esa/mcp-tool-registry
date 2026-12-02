@@ -2,10 +2,11 @@
 # renamed MCPServer), so an unpinned mcp breaks the build.
 mcp[cli]==1.27.0
 trallie>=0.1.0
-# Not imported here and already required by trallie, but it steers pip's resolver:
-# without it pip installs openai 3.x and instructor 1.17 instead of openai 1.x and
-# instructor 1.3, a different stack from the one deployed today.
-openai>=1.0.0
+# Not imported here and already required by trallie. Pinned exactly to keep the
+# openai 1.x / instructor 1.3 stack deployed today: a range such as openai>=1.0.0
+# no longer does, pip now resolves it to openai 3.x and instructor 1.18.
+openai==1.109.1
+instructor==1.3.2
 # trallie imports requests at startup (providers/huggingface.py, providers/ollama.py)
 # but does not declare it; without this line the server fails to import.
 requests>=2.0.0
