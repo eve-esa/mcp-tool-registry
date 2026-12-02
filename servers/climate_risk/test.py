@@ -5,8 +5,8 @@ with real locations (Madrid, a cocoa plot in Côte d'Ivoire) against the live
 Open-Meteo API, printing the key numbers. Not collected by pytest (the file
 name does not start with ``test_``).
 
-Start the server first, through the launcher so drought_history's PNG is
-attached (PYTHONPATH=../../shared python -m eve_mcp_runtime server.py), then
+Start the server first, through the launcher so the charts of climate_anomaly
+and drought_history are attached (PYTHONPATH=../../shared python -m eve_mcp_runtime server.py), then
 run: python test.py [url]
 """
 
@@ -49,9 +49,13 @@ async def main() -> None:
             # Hackathon thread B: "average temperature in Madrid last week (ERA5)".
             end = date.today() - timedelta(days=8)  # beyond ERA5's ~5-7 day publication delay
             start = end - timedelta(days=6)
-            anomaly = await call(session, "climate_anomaly", {
+            result = await session.call_tool("climate_anomaly", {
                 **MADRID, "start_date": start.isoformat(), "end_date": end.isoformat(),
             })
+            anomaly = json.loads(result.content[0].text)
+            assert "error" not in anomaly, anomaly
+            assert anomaly["chart"]["path"] == anomaly["chart"]["name"], "start the server through eve_mcp_runtime"
+            assert [b.mime_type for b in result.content if isinstance(b, ImageContent)] == ["image/png"]
             t = anomaly["temperature_mean_c"]
             p = anomaly["precipitation_total_mm"]
             print(f"Madrid {start}..{end}: {t['value']} °C vs normal {t['baseline_mean']} "
@@ -59,6 +63,7 @@ async def main() -> None:
                   f"({p['percent_of_normal']}% of normal)")
             assert t["baseline_samples"] == 30
             assert anomaly["provenance"]["model"] == "era5"
+            print(f"Anomaly chart: {anomaly['chart']['name']} attached")
 
             drought = await call(session, "drought_index", {"geometry": SOUBRE_PLOT, "scales": [3, 6, 12]})
             print("Soubré:", drought["summary"])

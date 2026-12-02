@@ -2,12 +2,13 @@
 Chart rendering for the Climate Risk MCP server (matplotlib, headless).
 
 Responsibility: turn the monthly SPEI/SPI lists from ``climate.index_series``
-into a compact PNG for the ``drought_history`` tool.
+into a compact PNG for the ``drought_history`` tool, and the yearly windows
+from ``climate.yearly_windows`` into one for ``climate_anomaly``.
 
 How it fits:
-    server.py     computes the lists, builds title/footer, calls this module
+    server.py     computes the inputs, builds title/footer, calls this module
                   in a worker thread and writes the bytes to a PNG file.
-    climate.py    produces the input lists (month, index, McKee class).
+    climate.py    produces the inputs (monthly indices, yearly windows).
     era5_store.py is not involved.
 
 Kept apart from the statistics so the numbers can be tested without a
@@ -94,12 +95,60 @@ def drought_chart_png(
     return _compact_png(rendered.getvalue())
 
 
+def anomaly_chart_png(panels: list[dict], highlight_year: int, title: str, footer: str) -> bytes:
+    """Render one bar per year for the same calendar window, one panel per variable.
+
+    The layout follows NOAA's Climate at a Glance and the C3S anomaly time
+    series: each bar is that year's anomaly from the baseline mean, so the
+    requested period (outlined in black) can be read as a rank among them.
+
+    Args:
+        panels: Top to bottom, each ``{"label", "anomalies", "above", "below"}``:
+            y-axis label, ``{year: anomaly}`` including ``highlight_year``, and
+            the bar colours for positive and negative anomalies.
+        highlight_year: Year of the requested period; its bar is outlined.
+        title: Chart title (drawn left-aligned on the top panel).
+        footer: Small attribution line at the bottom (data source, baseline).
+
+    Returns:
+        PNG bytes, 800x480 px, palette-compressed by ``_compact_png``.
+    """
+    fig, axes = plt.subplots(len(panels), 1, figsize=(8, 4.8), dpi=100, sharex=True)
+    for ax, panel in zip(axes, panels, strict=True):
+        years = sorted(panel["anomalies"])
+        values = [panel["anomalies"][y] for y in years]
+        colours = [panel["above"] if v >= 0 else panel["below"] for v in values]
+        bars = ax.bar(years, values, color=colours, width=0.8, zorder=2)
+        current = bars[years.index(highlight_year)]
+        current.set_edgecolor("black")
+        current.set_linewidth(1.6)
+        ax.annotate(
+            f"{highlight_year}: {panel['anomalies'][highlight_year]:+.1f}",
+            (highlight_year, panel["anomalies"][highlight_year]),
+            xytext=(0, 4 if panel["anomalies"][highlight_year] >= 0 else -10),
+            textcoords="offset points", ha="center", fontsize=7.5, fontweight="bold",
+        )
+        ax.axhline(0, color="#525252", linewidth=0.8, zorder=1)
+        ax.set_ylabel(panel["label"], fontsize=8)
+        ax.grid(axis="y", linewidth=0.3, zorder=0)
+        ax.margins(y=0.15)  # room for the label above or below the highlighted bar
+    axes[0].set_title(title, fontsize=10, loc="left")
+    axes[-1].tick_params(axis="x", labelsize=8)
+    fig.text(0.01, 0.01, footer, fontsize=6.5, color="#525252")
+    fig.tight_layout(rect=(0, 0.04, 1, 1))
+
+    rendered = io.BytesIO()
+    fig.savefig(rendered, format="png")
+    plt.close(fig)
+    return _compact_png(rendered.getvalue())
+
+
 def _compact_png(png: bytes, colours: int = 64) -> bytes:
     """Re-encode a PNG as an optimized palette (indexed-colour) PNG.
 
     Why: matplotlib writes full RGBA, but a chart has only a handful of flat
     colours plus anti-aliasing. Quantising to a 64-colour palette is visually
-    lossless for such images and shrinks the file several-fold, so the chart
+    lossless for such images and shrinks the file several-fold, so each chart
     the launcher attaches stays a few tens of KB.
 
     Args:

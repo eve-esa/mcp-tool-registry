@@ -7,7 +7,8 @@ Open-Meteo Historical Weather API. No API key required.
 
 Tools:
     climate_anomaly — temperature and precipitation of a period compared with
-                      the same calendar window in a 30-year baseline
+                      the same calendar window in a 30-year baseline, with a
+                      PNG chart of that window in every baseline year
     drought_index   — SPI and SPEI (1–24 months) plus recent hot days, with a
                       normalized risk level
     drought_history — monthly SPEI/SPI series up to a month, with a PNG chart
@@ -15,8 +16,8 @@ Tools:
 Every response carries a ``provenance`` block (dataset, model, grid cell,
 request URL, retrieval time, method) so an agent can cite its sources.
 
-drought_history writes the PNG to ``CLIMATE_RISK_SAVE_DIR`` and names its
-absolute path in the result. The launcher (``shared/eve_mcp_runtime``)
+climate_anomaly and drought_history write their PNG to ``CLIMATE_RISK_SAVE_DIR``
+and name its absolute path in the result. The launcher (``shared/eve_mcp_runtime``)
 attaches each file named that way and replaces the path with the file name.
 
 Module layout (this file is the MCP / I/O layer only):
@@ -24,7 +25,7 @@ Module layout (this file is the MCP / I/O layer only):
                   download and JSON formatting of the results.
     era5_store.py on-disk cache per ERA5 grid cell and year (saves API budget).
     climate.py    pure statistics: anomalies, hot days, SPI/SPEI, McKee classes.
-    charts.py     matplotlib rendering of the drought chart.
+    charts.py     matplotlib rendering of the anomaly and drought charts.
 
 Tools never raise: any failure is returned as ``{"error": "..."}`` JSON so the
 calling agent can read the reason and retry with corrected arguments.
@@ -51,6 +52,7 @@ import tempfile
 import time
 from datetime import UTC, date, datetime
 from pathlib import Path
+from statistics import mean
 from typing import Any
 from urllib.parse import urlencode
 
@@ -254,6 +256,12 @@ def _provenance(meta: dict, lat: float, lon: float, how: str, baseline: range, m
     }
 
 
+def _anomalies(values: dict[int, float], baseline: range) -> dict[int, float]:
+    """Subtract the mean of the baseline years from each year's value."""
+    normal = mean(v for y, v in values.items() if y in baseline)
+    return {y: v - normal for y, v in values.items()}
+
+
 def _save_chart(name: str, png: bytes) -> dict[str, Any]:
     """Write a chart to ``SAVE_DIR`` and return the entry the launcher attaches."""
     SAVE_DIR.mkdir(parents=True, exist_ok=True)
@@ -306,6 +314,10 @@ async def climate_anomaly(
         and total precipitation (mm): the period value, the baseline mean,
         the anomaly, a z-score, the percentile within the baseline and, for
         precipitation, the percent of normal. Includes a provenance block.
+        ``chart`` describes a PNG with one bar per baseline year for the same
+        window (temperature and precipitation anomalies, this period outlined):
+        name, path, mime_type and bytes. Show it in the answer as a markdown
+        image of ``chart.path``.
     """
     try:
         lat, lon, how = climate.resolve_location(latitude, longitude, geometry)
@@ -340,6 +352,27 @@ async def climate_anomaly(
                 "calendar window in each baseline year; percentile is the empirical rank.",
             ),
         }
+
+        years = sorted({*baseline, start.year})
+        panels = [
+            {"label": "Mean temperature\nanomaly (°C)", "above": "#d6604d", "below": "#4393c3",
+             "anomalies": _anomalies(climate.yearly_windows(series, "temperature_2m_mean", start, end, years, "mean"),
+                                     baseline)},
+            {"label": "Precipitation\nanomaly (mm)", "above": "#1b7837", "below": "#8c510a",
+             "anomalies": _anomalies(climate.yearly_windows(series, "precipitation_sum", start, end, years, "sum"),
+                                     baseline)},
+        ]
+        title = (
+            f"{start} to {end} at {lat:.3f}, {lon:.3f}: the same window each year "
+            f"vs the {baseline.start}-{baseline.stop - 1} mean"
+        )
+        footer = (
+            f"ERA5 (ECMWF/C3S) via Open-Meteo · ERA5 cell {meta['era5_cell_centre'][0]:.2f}, "
+            f"{meta['era5_cell_centre'][1]:.2f} · {start.year} outlined"
+        )
+        png = await asyncio.to_thread(charts.anomaly_chart_png, panels, start.year, title, footer)
+        name = f"anomaly_{start}_{end}_{lat:.2f}_{lon:.2f}.png"
+        result["chart"] = _save_chart(name, png)
         return json.dumps(result)
     except Exception as exc:  # noqa: BLE001 - every failure goes back to the agent as JSON
         return _error(str(exc))

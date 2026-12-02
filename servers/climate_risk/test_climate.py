@@ -161,6 +161,17 @@ def test_period_anomaly_window_crossing_new_year():
     assert result["value"] == 22.0 and result["baseline_mean"] == 22.0
 
 
+def test_yearly_windows_keyed_by_start_year_and_skips_gaps():
+    series = make_series(date(1989, 1, 1), date(2027, 1, 31), lambda d: (10, 15, 1.0, 1))
+    series[date(1995, 12, 25)]["precipitation_sum"] = None
+    windows = climate.yearly_windows(
+        series, "precipitation_sum", date(2026, 12, 20), date(2027, 1, 10), [*BASELINE, 2026], "sum"
+    )
+    assert 1995 not in windows
+    assert windows[2026] == 22.0 and windows[1991] == 22.0
+    assert len(windows) == 30
+
+
 def test_hot_days_relative_to_local_normal():
     """A 40 °C August counts as hot against the local p90 and is >3x the 9 expected days."""
 

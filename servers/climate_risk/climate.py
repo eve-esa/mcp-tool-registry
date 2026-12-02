@@ -426,6 +426,32 @@ def standardized_for_month(
 # ─── Period anomalies ────────────────────────────────────────────────────────
 
 
+def yearly_windows(
+    series: Series,
+    var: str,
+    start: date,
+    end: date,
+    years: Iterable[int],
+    aggregate: str,
+) -> dict[int, float]:
+    """Aggregate the same calendar window in each of ``years``.
+
+    The window is shifted relative to ``start.year``, so the key is the year
+    the window starts in. Years without complete data are left out.
+
+    Args:
+        aggregate: "mean" (temperatures) or "sum" (precipitation).
+    """
+    agg = mean if aggregate == "mean" else sum
+    out: dict[int, float] = {}
+    for year in years:
+        shift = year - start.year
+        window = window_values(series, var, shift_years(start, shift), shift_years(end, shift))
+        if window is not None:
+            out[year] = agg(window)
+    return out
+
+
 def period_anomaly(
     series: Series,
     var: str,
@@ -464,12 +490,7 @@ def period_anomaly(
         raise ValueError(f"no complete {var} data between {start} and {end}")
     current = agg(values)
 
-    baseline = []
-    for year in baseline_years:
-        shift = year - start.year
-        window = window_values(series, var, shift_years(start, shift), shift_years(end, shift))
-        if window is not None:
-            baseline.append(agg(window))
+    baseline = list(yearly_windows(series, var, start, end, baseline_years, aggregate).values())
     if len(baseline) < 10:
         raise ValueError("not enough baseline years with complete data")
 

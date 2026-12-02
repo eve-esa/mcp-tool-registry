@@ -11,7 +11,7 @@ hackathon thread B ("was last week unusually hot in Madrid?").
 
 | Tool | Question it answers | Input | Main output |
 |---|---|---|---|
-| `climate_anomaly` | Was this period warmer / wetter than normal? | `start_date`, `end_date` (YYYY-MM-DD, at most 366 days) + location | Mean temperature, mean daily maximum and total precipitation: value, 1991-2020 mean, anomaly, z-score, percentile, % of normal (precipitation) |
+| `climate_anomaly` | Was this period warmer / wetter than normal? | `start_date`, `end_date` (YYYY-MM-DD, at most 366 days) + location | Mean temperature, mean daily maximum and total precipitation: value, 1991-2020 mean, anomaly, z-score, percentile, % of normal (precipitation), and `chart`, the PNG file: one bar per baseline year for the same calendar window (temperature and precipitation anomalies), this period outlined |
 | `drought_index` | Is this farm / city in drought? | Location; optional `end_month` (YYYY-MM), `scales` (months, default `[3, 6]`) | SPI and SPEI per scale with McKee class, hot days in the last 90 days, and an overall `risk_level` (`low` / `medium` / `high`) |
 | `drought_history` | When did the drought start, and how did it develop? | Location; optional `end_month` (YYYY-MM, for a past event), `label` (shown in the title), `scale` (default 3), `months` (12-120, default 36) | `series` (month, SPEI, SPI, McKee class), a summary (latest values, months in drought, driest month, provenance), and `chart`, the PNG file (~15-20 KB): monthly SPEI bars coloured by drought class, SPI line, -1 / -1.5 / -2 thresholds |
 
@@ -62,7 +62,7 @@ method, data latency and licence.
 
 ## Output files
 
-`drought_history` writes the PNG under `CLIMATE_RISK_SAVE_DIR`. When that variable
+`climate_anomaly` and `drought_history` write their PNG under `CLIMATE_RISK_SAVE_DIR`. When that variable
 is unset, it uses a folder named `climate_risk` in the system temp directory. The
 JSON result names the file in `chart`: `name`, the absolute `path`, `mime_type`
 and `bytes`.
@@ -115,6 +115,7 @@ Expected output of `test.py` (values change from day to day):
 Tools: ['climate_anomaly', 'drought_index', 'drought_history']
 Madrid 2026-09-28..2026-10-04: 19.46 °C vs normal 17.77 (anomaly +1.68, p80.0); rain 15.2 mm (203.2% of normal)
 Soubré: Overall high risk. Driest signal: SPI-3 = -2.1 (extremely dry); 9 hot days in the last 90 (normal ≈ 9.0).
+Anomaly chart: anomaly_2026-11-18_2026-11-24_40.42_-3.70.png attached
 Chart: drought_spei3_36m_5.79_-6.61_2026-10.png attached (image/png)
 Madrid 2022: driest 2022-07 SPEI -1.64
 OK
