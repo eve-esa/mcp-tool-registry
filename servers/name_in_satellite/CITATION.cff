@@ -24,4 +24,4 @@ keywords:
   - sentinel-2
   - outreach
 license: Apache-2.0
-repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/name-in-satellite
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/name_in_satellite
