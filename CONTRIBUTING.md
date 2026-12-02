@@ -11,9 +11,10 @@ For the protocol itself (tools, resources, prompts, and the loop an agent uses w
 1. [Repository Layout](#repository-layout)
 2. [Quick Start](#quick-start)
 3. [Step-by-Step Guide](#step-by-step-guide)
-4. [Local Testing](#local-testing)
-5. [Secrets and Environment Variables](#secrets-and-environment-variables)
-6. [CI Rules and PR Checklist](#ci-rules-and-pr-checklist)
+4. [Returning Files](#returning-files)
+5. [Local Testing](#local-testing)
+6. [Secrets and Environment Variables](#secrets-and-environment-variables)
+7. [CI Rules and PR Checklist](#ci-rules-and-pr-checklist)
 
 ---
 
@@ -32,6 +33,7 @@ scripts/
     schemas/            # Official CFF 1.2.0 JSON Schema
 shared/
     Dockerfile          # Shared Dockerfile for all servers
+    eve_mcp_runtime/    # Launcher that attaches the files a tool names
 servers/
     effis/              # Example: Fire Detection server
     eve_retrieval/      # Example: EVE Retrieval server
@@ -55,6 +57,7 @@ Each server directory contains:
 | `environment.yaml` | No | User-facing accounts: labels, links, and the header name to send |
 | `.env.template` | No | Secret placeholders; CI substitutes them at deploy time |
 | `test.py` | No (recommended) | Local test script |
+| `Dockerfile` | No | Replaces `shared/Dockerfile`; a server that returns files uses it to start the launcher |
 
 You may include additional Python modules, data files, or subdirectories — everything in your server folder is copied into the Docker image.
 
@@ -184,6 +187,8 @@ Your `server.py` must satisfy these rules (CI enforces them automatically):
   `streamable-http` is used in production (AgentCore). `stdio` is for local testing with MCP clients like Cursor.
 
 - **Read secrets from environment variables** (`os.environ`, `os.getenv`), never hardcode them. CI scans your code for inline passwords, API keys, AWS credentials, and tokens.
+
+- **Return files through the launcher** when a tool makes a map, a chart, a CSV, or any other file. See [Returning Files](#returning-files).
 
 ### 3. Create `requirements.txt`
 
@@ -322,9 +327,73 @@ docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/
 
 This uses the same Dockerfile that CI uses. If it builds locally, it will build in CI.
 
+When your server folder has its own `Dockerfile`, CI and the deploy build that file instead:
+
+```bash
+docker buildx build -f servers/my-server/Dockerfile --build-context runtime=shared servers/my-server/
+```
+
 ### 11. Submit your PR
 
 Create a branch, commit your server directory, and open a PR against `main`. The automated checks will run and report any issues.
+
+---
+
+## Returning Files
+
+When a tool makes a file, write it to disk and name its absolute path in the result. The shared launcher, `shared/eve_mcp_runtime`, attaches the file before the result leaves the container. EVE stores it as an artifact and shows it in the chat. `servers/effis` works this way. Section 3.5 of the [MCP Handbook](docs/mcp-handbook.ipynb) explains why.
+
+Do not return a container path from a plain `python server.py`: nothing outside the container can open it. Do not base64-encode the file into the result yourself either.
+
+1. **Write the file outside the server folder, and name it with one object.**
+
+   ```python
+   out_dir = Path(os.getenv("MY_SERVER_SAVE_DIR") or Path(tempfile.gettempdir()) / "my-server")
+   out_dir.mkdir(parents=True, exist_ok=True)
+   path = out_dir / "severity_map.png"
+   path.write_bytes(data)
+   summary["map"] = {"name": path.name, "path": str(path), "mime_type": "image/png", "bytes": len(data)}
+   return json.dumps(summary)
+   ```
+
+   A chart drawn in memory is written the same way, with `fig.savefig(path)`. The launcher skips files under the server folder, installed packages, system directories, hidden paths, and key-like names.
+
+2. **Use `fastmcp`.** The launcher loads a `fastmcp.FastMCP` instance, not `mcp.server.fastmcp.FastMCP`. Pin it in `requirements.txt`, as EFFIS does with `fastmcp==4.1.8`. Pass the container settings to `mcp.run`:
+
+   ```python
+   from fastmcp import FastMCP
+
+   mcp = FastMCP("My Server")
+
+   if __name__ == "__main__":
+       mcp.run(transport="streamable-http", host="0.0.0.0", port=8000, path="/mcp", stateless_http=True)
+   ```
+
+   CI looks for `host="0.0.0.0"`, `port=8000`, `stateless_http=True`, and `transport="streamable-http"` anywhere in `server.py`, so this passes the entrypoint check.
+
+3. **Add a `Dockerfile` that starts the launcher.** The shared image runs `python server.py`, which returns the paths and attaches nothing. Copy `shared/Dockerfile` into your server folder and end it as `servers/effis/Dockerfile` does:
+
+   ```dockerfile
+   COPY . .
+   COPY --from=runtime eve_mcp_runtime /app/eve_mcp_runtime
+
+   EXPOSE 8000
+
+   ENV PYTHONPATH=/app
+
+   CMD ["python", "-m", "eve_mcp_runtime", "server.py"]
+   ```
+
+4. **Test through the launcher.**
+
+   ```bash
+   cd servers/my-server
+   PYTHONPATH=../../shared python -m eve_mcp_runtime server.py --port 8000
+   ```
+
+   In the result, the path is now the file name. The file follows as an image block (images) or an embedded resource (any other type). `servers/effis/test_return_files.py` checks the same thing in process.
+
+5. **Stay within the limits.** The launcher attaches at most `MCP_MAX_ATTACHMENTS` files (default 100), each at most `MCP_MAX_ATTACHMENT_BYTES` (default 50 MB). A file past a limit is named in a note. EVE keeps files up to `ARTIFACT_MAX_BYTES` (default 25 MB).
 
 ---
 
@@ -547,7 +616,7 @@ Every PR is validated automatically. Here is the full set of rules at a glance:
 | Env template format | `.env.template` must use `${PLACEHOLDER}` syntax for secrets |
 | File size limit | No file may exceed 5 MB |
 | Lint | `ruff` runs on the changed server directory |
-| Docker build | The image must build successfully with `shared/Dockerfile` |
+| Docker build | The image must build with `servers/<name>/Dockerfile` when it exists, otherwise with `shared/Dockerfile` |
 
 Copy this checklist into your PR description:
 
@@ -564,6 +633,7 @@ Copy this checklist into your PR description:
 - [ ] `environment.yaml` lists each user account, with `header`, and no secret values (if applicable)
 - [ ] No files larger than 5 MB
 - [ ] Local test passes (`python test.py` or manual curl test)
-- [ ] Docker build succeeds (`docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my-server/`)
+- [ ] Docker build succeeds (`docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my-server/`, or `-f servers/my-server/Dockerfile` when the server has one)
+- [ ] If a tool makes files, it names their absolute paths and the server starts through `eve_mcp_runtime`
 - [ ] If server uses credential headers, added header allowlist to `scripts/deploy_server.py`
 ```
