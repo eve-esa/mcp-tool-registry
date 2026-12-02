@@ -13,7 +13,7 @@ hackathon thread B ("was last week unusually hot in Madrid?").
 |---|---|---|---|
 | `climate_anomaly` | Was this period warmer / wetter than normal? | `start_date`, `end_date` (YYYY-MM-DD, at most 366 days) + location | Mean temperature, mean daily maximum and total precipitation: value, 1991-2020 mean, anomaly, z-score, percentile, % of normal (precipitation) |
 | `drought_index` | Is this farm / city in drought? | Location; optional `end_month` (YYYY-MM), `scales` (months, default `[3, 6]`) | SPI and SPEI per scale with McKee class, hot days in the last 90 days, and an overall `risk_level` (`low` / `medium` / `high`) |
-| `drought_chart` | How did drought develop here? | Location; optional `label` (shown in the title), `scale` (default 3), `months` (12-120, default 36) | PNG chart (~15-20 KB): monthly SPEI bars coloured by drought class, SPI line, -1 / -1.5 / -2 thresholds; then a JSON summary (latest values, months in drought, driest month, provenance) |
+| `drought_history` | When did the drought start, and how did it develop? | Location; optional `end_month` (YYYY-MM, for a past event), `label` (shown in the title), `scale` (default 3), `months` (12-120, default 36) | `series` (month, SPEI, SPI, McKee class), a summary (latest values, months in drought, driest month, provenance), and `chart`, the PNG file (~15-20 KB): monthly SPEI bars coloured by drought class, SPI line, -1 / -1.5 / -2 thresholds |
 
 **Location** (same for all tools): `latitude` + `longitude`, **or** `geometry`
 (GeoJSON Point/Polygon/Feature/FeatureCollection, as an object or a string; its
@@ -51,20 +51,26 @@ method, data latency and licence.
 
 | File | Contents |
 |---|---|
-| `server.py` | FastMCP, the two tools, download from Open-Meteo and provenance |
+| `server.py` | FastMCP, the three tools, download from Open-Meteo and provenance |
 | `climate.py` | Pure calculations (no network): location, windows, SPI/SPEI, anomalies, heat |
 | `era5_store.py` | On-disk cache per ERA5 cell and year |
 | `charts.py` | Chart rendering (matplotlib, headless), re-encoded as a 64-colour palette PNG |
 | `test_climate.py`, `test_era5_store.py`, `test_charts.py` | Offline tests (pytest), no network, no LLM |
 | `test.py` | Live test over MCP/HTTP against real ERA5 data (no LLM) |
 | `.env.template` | Optional `OPEN_METEO_API_KEY` |
+| `Dockerfile` | The shared layout, started through `shared/eve_mcp_runtime` |
 
-## Images
+## Output files
 
-`drought_chart` returns the PNG inline as MCP `ImageContent`, followed by a text
-block with the JSON summary. The image is kept small (palette PNG, ~15-20 KB),
-in line with EVE's MCP file convention (`backend/docs/mcp-file-return-convention.md`):
-EVE stores it as a chat artifact in S3 and keeps the bytes out of the LLM context.
+`drought_history` writes the PNG under `CLIMATE_RISK_SAVE_DIR`. When that variable
+is unset, it uses a folder named `climate_risk` in the system temp directory. The
+JSON result names the file in `chart`: `name`, the absolute `path`, `mime_type`
+and `bytes`.
+
+The image starts the server through `shared/eve_mcp_runtime`. That launcher reads
+the path, attaches the PNG as an image block, and replaces the path with the file
+name. EVE stores the image as a chat artifact. `python server.py` without the
+launcher returns the path and does not attach the bytes.
 
 ## Open-Meteo limits and caching
 
@@ -99,16 +105,18 @@ uv pip install -r servers/climate_risk/requirements.txt pytest ruff
 
 cd servers/climate_risk
 ../../.venv/bin/python -m pytest -q                          # offline tests, no network
-../../.venv/bin/python server.py --port 8101                 # terminal 1
+PYTHONPATH=../../shared ../../.venv/bin/python -m eve_mcp_runtime server.py --port 8101   # terminal 1
 ../../.venv/bin/python test.py http://localhost:8101/mcp     # terminal 2, live
 ```
 
 Expected output of `test.py` (values change from day to day):
 
 ```
-Tools: ['climate_anomaly', 'drought_index']
+Tools: ['climate_anomaly', 'drought_index', 'drought_history']
 Madrid 2026-09-28..2026-10-04: 19.46 °C vs normal 17.77 (anomaly +1.68, p80.0); rain 15.2 mm (203.2% of normal)
 Soubré: Overall high risk. Driest signal: SPI-3 = -2.1 (extremely dry); 9 hot days in the last 90 (normal ≈ 9.0).
+Chart: drought_spei3_36m_5.79_-6.61_2026-10.png attached (image/png)
+Madrid 2022: driest 2022-07 SPEI -1.64
 OK
 ```
 

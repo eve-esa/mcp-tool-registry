@@ -5,7 +5,9 @@ with real locations (Madrid, a cocoa plot in Côte d'Ivoire) against the live
 Open-Meteo API, printing the key numbers. Not collected by pytest (the file
 name does not start with ``test_``).
 
-Start the server first (python server.py), then run: python test.py [url]
+Start the server first, through the launcher so drought_history's PNG is
+attached (PYTHONPATH=../../shared python -m eve_mcp_runtime server.py), then
+run: python test.py [url]
 """
 
 import asyncio
@@ -14,7 +16,8 @@ import sys
 from datetime import date, timedelta
 
 from mcp import ClientSession
-from mcp.client.streamable_http import streamablehttp_client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.types import ImageContent
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000/mcp"
 
@@ -35,13 +38,13 @@ async def call(session: ClientSession, tool: str, args: dict) -> dict:
 
 
 async def main() -> None:
-    """Exercise climate_anomaly and drought_index end to end and print a short report."""
-    async with streamablehttp_client(URL, timeout=180) as (read, write, _):
+    """Exercise the three tools end to end and print a short report."""
+    async with streamable_http_client(URL) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
             names = [t.name for t in (await session.list_tools()).tools]
             print("Tools:", names)
-            assert {"climate_anomaly", "drought_index"} <= set(names)
+            assert {"climate_anomaly", "drought_index", "drought_history"} <= set(names)
 
             # Hackathon thread B: "average temperature in Madrid last week (ERA5)".
             end = date.today() - timedelta(days=8)  # beyond ERA5's ~5-7 day publication delay
@@ -72,6 +75,23 @@ async def main() -> None:
             bad = await session.call_tool("drought_index", {"latitude": 95, "longitude": 0})
             assert "error" in json.loads(bad.content[0].text)
             print("Grid cell:", drought["provenance"]["grid_cell"])
+
+            # The launcher replaces the absolute path with the file name and attaches the PNG.
+            result = await session.call_tool("drought_history", {"geometry": SOUBRE_PLOT})
+            history = json.loads(result.content[0].text)
+            assert "error" not in history, history
+            assert len(history["series"]) >= 12 and history["series"][-1] == history["latest"]
+            name = history["chart"]["name"]
+            assert history["chart"]["path"] == name, "start the server through eve_mcp_runtime"
+            assert set(history["driest_month"]) == set(history["series"][0])
+            images = [block for block in result.content if isinstance(block, ImageContent)]
+            assert len(images) == 1 and images[0].mime_type == "image/png"
+            print(f"Chart: {name} attached ({images[0].mime_type})")
+
+            # A past event: the 2022 drought, ending in a fixed month.
+            past = await call(session, "drought_history", {**MADRID, "end_month": "2022-09", "months": 12})
+            assert past["period"] == "2021-10 to 2022-09", past["period"]
+            print(f"Madrid 2022: driest {past['driest_month']['month']} SPEI {past['driest_month']['spei']}")
             print("OK")
 
 

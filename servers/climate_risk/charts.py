@@ -2,11 +2,11 @@
 Chart rendering for the Climate Risk MCP server (matplotlib, headless).
 
 Responsibility: turn the monthly SPEI/SPI lists from ``climate.index_series``
-into a compact PNG for the ``drought_chart`` tool.
+into a compact PNG for the ``drought_history`` tool.
 
 How it fits:
     server.py     computes the lists, builds title/footer, calls this module
-                  in a worker thread and wraps the bytes in an MCP Image.
+                  in a worker thread and writes the bytes to a PNG file.
     climate.py    produces the input lists (month, index, McKee class).
     era5_store.py is not involved.
 
@@ -99,9 +99,8 @@ def _compact_png(png: bytes, colours: int = 64) -> bytes:
 
     Why: matplotlib writes full RGBA, but a chart has only a handful of flat
     colours plus anti-aliasing. Quantising to a 64-colour palette is visually
-    lossless for such images and shrinks the file several-fold, which keeps
-    it small enough to return inline (EVE's MCP file convention: a few tens
-    of KB).
+    lossless for such images and shrinks the file several-fold, so the chart
+    the launcher attaches stays a few tens of KB.
 
     Args:
         png: PNG bytes as produced by matplotlib.

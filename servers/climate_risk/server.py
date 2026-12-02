@@ -10,14 +10,18 @@ Tools:
                       the same calendar window in a 30-year baseline
     drought_index   — SPI and SPEI (1–24 months) plus recent hot days, with a
                       normalized risk level
-    drought_chart   — PNG chart of monthly SPEI/SPI over the last months
+    drought_history — monthly SPEI/SPI series up to a month, with a PNG chart
 
 Every response carries a ``provenance`` block (dataset, model, grid cell,
 request URL, retrieval time, method) so an agent can cite its sources.
 
+drought_history writes the PNG to ``CLIMATE_RISK_SAVE_DIR`` and names its
+absolute path in the result. The launcher (``shared/eve_mcp_runtime``)
+attaches each file named that way and replaces the path with the file name.
+
 Module layout (this file is the MCP / I/O layer only):
     server.py     MCP tool definitions, input validation, the Open-Meteo HTTP
-                  download and JSON/Image formatting of the results.
+                  download and JSON formatting of the results.
     era5_store.py on-disk cache per ERA5 grid cell and year (saves API budget).
     climate.py    pure statistics: anomalies, hot days, SPI/SPEI, McKee classes.
     charts.py     matplotlib rendering of the drought chart.
@@ -28,9 +32,11 @@ calling agent can read the reason and retry with corrected arguments.
 Configuration (environment or ``.env`` next to this file):
     OPEN_METEO_API_KEY      optional paid-plan key (uses the customer endpoint)
     CLIMATE_RISK_CACHE_DIR  cache folder (default: <system temp>/climate_risk_cache)
+    CLIMATE_RISK_SAVE_DIR   chart folder (default: <system temp>/climate_risk)
 
 Usage:
-    python server.py                               # HTTP transport (default)
+    python -m eve_mcp_runtime server.py            # HTTP, with file attachment
+    python server.py                               # HTTP without the launcher
     python server.py --transport stdio             # stdio transport
 """
 
@@ -53,7 +59,7 @@ import climate
 import httpx
 from dotenv import load_dotenv
 from era5_store import ERA5Store, snap_to_cell
-from mcp.server.fastmcp import FastMCP, Image
+from fastmcp import FastMCP
 
 _SERVER_DIR = Path(__file__).resolve().parent
 load_dotenv(_SERVER_DIR / ".env", override=False)
@@ -75,6 +81,8 @@ OPEN_METEO_API_KEY = os.getenv("OPEN_METEO_API_KEY", "").strip()
 # Default is the system temp dir: it survives server restarts, and if the OS
 # clears it the only cost is a re-download.
 CACHE_DIR = Path(os.getenv("CLIMATE_RISK_CACHE_DIR") or Path(tempfile.gettempdir()) / "climate_risk_cache")
+# Outside the server folder: the launcher never attaches a file under it.
+SAVE_DIR = Path(os.getenv("CLIMATE_RISK_SAVE_DIR") or Path(tempfile.gettempdir()) / "climate_risk")
 # Open-Meteo "models" value: pure ERA5 (0.25°), not the "best match" blend of
 # reanalyses, so results are reproducible and citable as ERA5.
 ERA5_MODEL = "era5"
@@ -86,9 +94,7 @@ DEFAULT_BASELINE = (1991, 2020)  # WMO climatological standard normal
 MIN_BASELINE_YEARS = 10  # below this, ranks and percentiles are too coarse to mean much
 FIRST_ERA5_YEAR = 1940  # start of the ERA5 archive on Open-Meteo
 
-# stateless_http: each HTTP request is independent (no MCP session state),
-# so the server can sit behind a load balancer or be restarted freely.
-mcp = FastMCP(SERVER_NAME, host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP(SERVER_NAME)
 
 
 # ─── Data access ─────────────────────────────────────────────────────────────
@@ -212,7 +218,7 @@ def _first_year(baseline: range, earliest_year: int | None = None) -> int:
     Args:
         baseline: Baseline years from ``_baseline``.
         earliest_year: Extra year that must be covered too (e.g. a period
-            before the baseline in climate_anomaly, or the chart's first month).
+            before the baseline in climate_anomaly, or drought_history's first month).
     """
     year = baseline.start - 2
     if earliest_year is not None:
@@ -246,6 +252,14 @@ def _provenance(meta: dict, lat: float, lon: float, how: str, baseline: range, m
         "licence": "ERA5: Copernicus licence; Open-Meteo: CC BY 4.0 (attribution required)",
         "server": f"{SERVER_NAME} MCP server v{SERVER_VERSION}",
     }
+
+
+def _save_chart(name: str, png: bytes) -> dict[str, Any]:
+    """Write a chart to ``SAVE_DIR`` and return the entry the launcher attaches."""
+    SAVE_DIR.mkdir(parents=True, exist_ok=True)
+    path = SAVE_DIR / name
+    path.write_bytes(png)
+    return {"name": name, "path": str(path), "mime_type": "image/png", "bytes": len(png)}
 
 
 def _error(message: str) -> str:
@@ -419,26 +433,28 @@ async def drought_index(
         return _error(str(exc))
 
 
-# Image + text content; no structured (JSON-schema) output for this tool.
-@mcp.tool(structured_output=False)
-async def drought_chart(
+@mcp.tool()
+async def drought_history(
     latitude: float | None = None,
     longitude: float | None = None,
     geometry: dict | str | None = None,
+    end_month: str | None = None,
     label: str | None = None,
     scale: int = 3,
     months: int = 36,
     baseline_start_year: int = DEFAULT_BASELINE[0],
     baseline_end_year: int = DEFAULT_BASELINE[1],
-) -> list:
+) -> str:
     """
-    Draw a chart of drought conditions over the last months for a location.
+    How drought developed at a location, month by month, with a chart.
 
-    Use this when the user wants to see how drought developed at a farm or
-    city, typically after drought_index. Bars are the monthly SPEI (water
-    balance) coloured by drought class (orange/brown = dry, green = wet), the
-    dark line is the SPI (precipitation only), and dashed lines mark the
-    moderately (-1), severely (-1.5) and extremely (-2) dry thresholds.
+    Use this when the user asks when a drought started, how long it lasted,
+    how it compares with earlier dry spells, or wants to see it. For the
+    current state only (risk level, several scales, recent heat), use
+    drought_index. The series holds the monthly SPEI (water balance) and SPI
+    (precipitation only); negative is drier than normal, with the moderately
+    (-1), severely (-1.5) and extremely (-2) dry thresholds. The chart draws
+    SPEI as bars coloured by drought class and SPI as a line.
 
     Args:
         latitude:  Latitude in decimal degrees (WGS84). Use with longitude.
@@ -446,15 +462,21 @@ async def drought_chart(
         geometry:  Alternatively, a GeoJSON Point/Polygon/Feature (object or string), or a
                    "west,south,east,north" bbox as geocode_place returns it;
                    its centre is used.
+        end_month: Last month of the history, YYYY-MM, for a past event. Defaults
+                   to the latest complete month available in ERA5; a later month
+                   is moved back to it (see "note" in the result).
         label:     Optional name shown in the chart title, e.g. a farm id.
         scale:     Accumulation window in months, 1-24 (default 3, crops).
-        months:    How many months to show, 12-120 (default 36).
+        months:    How many months of history, 12-120 (default 36).
         baseline_start_year: First year of the reference climate (default 1991).
         baseline_end_year:   Last year of the reference climate (default 2020).
 
     Returns:
-        The PNG chart followed by a JSON summary (latest SPEI/SPI, months in
-        drought, driest month) with a provenance block.
+        JSON with ``series`` (one entry per month: month, spei, spi, McKee
+        class), a summary (latest values, months in drought, driest month in
+        the same shape as a series entry) and a provenance block. ``chart``
+        describes the PNG: name, path, mime_type and bytes. Show it in the
+        answer as a markdown image of ``chart.path``.
     """
     try:
         lat, lon, how = climate.resolve_location(latitude, longitude, geometry)
@@ -463,17 +485,23 @@ async def drought_chart(
         if not 12 <= months <= 120:
             raise ValueError("months must be between 12 and 120")
         baseline = _baseline(baseline_start_year, baseline_end_year)
-        # The first plotted month needs `scale` earlier months; one spare year absorbs rounding.
-        first_year = _first_year(baseline, _utc_today().year - (months + scale) // 12 - 1)
+        last_year = climate.parse_month(end_month)[0] if end_month else _utc_today().year
+        # The first month needs `scale` earlier months; one spare year absorbs rounding.
+        first_year = _first_year(baseline, last_year - (months + scale) // 12 - 1)
         series, meta = await _load(lat, lon, first_year)
 
         precip = climate.monthly_totals(series, "precipitation_sum")
         balance = climate.water_balance(series)
-        year, month = climate.last_complete_month(precip)
+        year, month, note = climate.choose_end_month(end_month, climate.last_complete_month(precip))
         spei = climate.index_series(balance, year, month, months, scale, baseline)
         spi = climate.index_series(precip, year, month, months, scale, baseline)
         if not spei:
-            raise ValueError("not enough data to draw the chart")
+            raise ValueError("not enough data for a drought history")
+        spi_by_month = {e["month"]: e["index"] for e in spi}
+        history = [
+            {"month": e["month"], "spei": e["index"], "spi": spi_by_month.get(e["month"]), "class": e["class"]}
+            for e in spei
+        ]
 
         place = label or f"{lat:.3f}, {lon:.3f}"
         latest = spei[-1]
@@ -485,27 +513,29 @@ async def drought_chart(
         )
         # matplotlib is blocking and CPU-bound; a worker thread keeps the event loop responsive.
         png = await asyncio.to_thread(charts.drought_chart_png, spei, spi, scale, title, footer)
+        name = f"drought_spei{scale}_{months}m_{lat:.2f}_{lon:.2f}_{latest['month']}.png"
 
-        driest = min(spei, key=lambda e: e["index"])
+        driest = min(history, key=lambda e: e["spei"])
         summary = {
             "location": {"latitude": lat, "longitude": lon},
             "label": label,
             "scale_months": scale,
             "period": f"{spei[0]['month']} to {spei[-1]['month']}",
-            "latest": {"month": latest["month"], "spei": latest["index"], "class": latest["class"],
-                       "spi": spi[-1]["index"] if spi else None},
+            **({"note": note} if note else {}),
+            "latest": history[-1],
             "months_moderately_dry_or_worse": sum(1 for e in spei if e["index"] < -1.0),
             "driest_month": driest,
-            "image": {"format": "png", "bytes": len(png)},
+            "series": history,
+            "chart": _save_chart(name, png),
             "provenance": _provenance(
                 meta, lat, lon, how, baseline,
                 "Monthly empirical SPEI (precipitation minus FAO-56 ET0) and SPI ranked against "
                 "the same months of the baseline years; McKee et al. (1993) classes.",
             ),
         }
-        return [Image(data=png, format="png"), json.dumps(summary)]
+        return json.dumps(summary)
     except Exception as exc:  # noqa: BLE001 - every failure goes back to the agent as JSON
-        return [_error(str(exc))]  # a list too, to match the success shape
+        return _error(str(exc))
 
 
 if __name__ == "__main__":
@@ -523,6 +553,14 @@ if __name__ == "__main__":
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.settings.port = args.port
-        mcp.run(transport="streamable-http")
+        # port=8000 is the AgentCore contract. --port still overrides it.
+        # stateless_http: each HTTP request is independent (no MCP session state),
+        # so the server can sit behind a load balancer or be restarted freely.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=8000 if args.port == 8000 else args.port,
+            path="/mcp",
+            stateless_http=True,
+        )
 
