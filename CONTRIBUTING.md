@@ -2,6 +2,8 @@
 
 This repository is a monorepo of [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) servers. Each subdirectory under `servers/` is an independent server that gets packaged into a Docker container and deployed to **AWS Bedrock AgentCore**.
 
+For the protocol itself (tools, resources, prompts, and the loop an agent uses when it calls your server), read the [MCP Handbook](docs/mcp-handbook.ipynb).
+
 ---
 
 ## Table of Contents
@@ -21,16 +23,23 @@ This repository is a monorepo of [Model Context Protocol](https://modelcontextpr
 .github/workflows/
     deploy.yml          # Deploys servers to AgentCore on push to main
     pr-checks.yml       # Validates PRs before merge
+    sync-readmes.yml    # Writes server README citation sections after merge
 scripts/
+    citation.py         # Validates CITATION.cff and generates the README citation section
     deploy_server.py    # Build + deploy logic (used by CI)
     detect_changed.py   # Detects which servers changed in a push
     validate_pr.py      # PR validation checks
+    schemas/            # Official CFF 1.2.0 JSON Schema
 shared/
     Dockerfile          # Shared Dockerfile for all servers
 servers/
     effis/              # Example: Fire Detection server
     eve_retrieval/      # Example: EVE Retrieval server
     your-server/        # <-- Your new server goes here
+docs/
+    mcp-handbook.ipynb  # Protocol background and the agent loop
+    diagrams/           # Mermaid source for the handbook figures
+    images/             # Figures for the handbook
 ruff.toml               # Linter configuration
 CODEOWNERS              # Protects shared infrastructure paths
 ```
@@ -41,6 +50,9 @@ Each server directory contains:
 |------|----------|---------|
 | `server.py` | Yes | FastMCP entrypoint — the only file the container runs |
 | `requirements.txt` | Yes | pip dependencies with version constraints |
+| `CITATION.cff` | Yes | Authors and citation metadata in [Citation File Format](https://citation-file-format.github.io/) 1.2.0 |
+| `README.md` | No | Server docs; created or extended after merge with an Authors and Citation section from `CITATION.cff` |
+| `environment.yaml` | No | User-facing accounts: labels, links, and the header name to send |
 | `.env.template` | No | Secret placeholders; CI substitutes them at deploy time |
 | `test.py` | No (recommended) | Local test script |
 
@@ -126,6 +138,8 @@ httpx>=0.27.0
 python-dotenv>=1.0.0
 ```
 
+Add your attribution in `servers/my-server/CITATION.cff` (see [step 5](#5-add-citationcff-attribution)). The server README is generated from it after merge.
+
 Then test locally, build Docker, and open a PR. The rest of this guide explains each piece in detail.
 
 ---
@@ -199,11 +213,95 @@ MY_API_URL=https://api.example.com
 
 Never put actual secret values in this file. See [Secrets and Environment Variables](#secrets-and-environment-variables) for how to get them added.
 
-### 5. Write `test.py` (recommended)
+### 5. Create `environment.yaml` (if a user must supply an account)
+
+This file tells the platform what to show and which name to send. It holds no secret values. Omit it when every tool works without a user account. See `servers/effis/environment.yaml` and `servers/cdse/environment.yaml`.
+
+`.env.template` puts a secret into the server image. `environment.yaml` describes an account the user provides. A server can have one file, both, or neither.
+
+```yaml
+services:
+  - id: cdse
+    label: Copernicus Data Space
+    provider: Sentinel Hub
+    url: https://dataspace.copernicus.eu/
+    tools:
+      - compute_metrics
+    credentials:
+      - header: X-CDSE-Client-Id
+        label: Copernicus client ID
+        help: OAuth client id from the Sentinel Hub dashboard.
+        url: https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings
+        secret: false
+```
+
+Rules:
+
+- `services` is a list. One entry is one upstream account. A second account is a second entry.
+- `id` is a stable slug. `label` is the name in the UI. `provider` is who issues the account. `url` is the account home.
+- `tools` lists the MCP tool names that need this account. A tool missing from every list needs no account.
+- `credentials` is the fields the user fills in. Each item has `label`, `help`, `url`, and `secret`.
+- Set `header` to the HTTP header name the server reads, such as `X-CDSE-Client-Id`.
+- `url` on a credential is the page where the user copies that value. `secret: true` means the UI masks it.
+- A child account repeats the same keys inside a nested `services` list. Header names stay unique on one server.
+- Do not put a real client id or secret in this file.
+
+### 6. Add `CITATION.cff` (attribution)
+
+Every server credits its authors in a `CITATION.cff` file written in [Citation File Format (CFF) 1.2.0](https://github.com/citation-file-format/citation-file-format/blob/1.2.0/schema-guide.md). It is plain YAML that both people and tools can read. We use it to credit you in the server README and, later, in the registry UI. See `servers/effis/CITATION.cff` for a real example.
+
+```yaml
+cff-version: 1.2.0
+message: If you use this MCP server, please cite it using the metadata from this file.
+type: software
+title: My Server
+abstract: >-
+  One paragraph on what the server does. It becomes the README introduction
+  when no README exists yet.
+authors:
+  - given-names: Jane
+    family-names: Doe
+    alias: janedoe                                  # your GitHub username
+    affiliation: University of Somewhere
+    orcid: https://orcid.org/0000-0002-1825-0097    # optional, full URL
+    email: jane.doe@example.org                     # optional
+    website: https://janedoe.dev                    # optional
+  - name: Example Lab                               # organisations use `name`
+keywords:
+  - earth-observation
+license: Apache-2.0
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/my-server
+```
+
+Rules:
+
+- `cff-version`, `message`, `title`, and at least one entry in `authors` are required.
+- List every person who should be credited, in the order you want them shown. Use `alias` for your GitHub username so the README links to your profile.
+- If the server implements a paper, add it under [`preferred-citation`](https://github.com/citation-file-format/citation-file-format/blob/1.2.0/schema-guide.md#preferred-citation). The README then asks users to cite that paper.
+- Only keys defined by CFF are allowed. CI rejects unknown keys and badly formatted values, such as an ORCID without `https://orcid.org/`.
+- The [cffinit](https://citation-file-format.github.io/cffinit/) web form can generate the file for you.
+
+### 7. `README.md` (written for you)
+
+The README's Authors and Citation section is generated from `CITATION.cff`. You do not need to do anything: after your PR is merged, the [Sync server READMEs](.github/workflows/sync-readmes.yml) workflow writes it and commits it to `main`.
+
+- If `README.md` does not exist, it is created from the CFF `title` and `abstract`, followed by the generated section.
+- If you already wrote a `README.md`, the generated section is appended at the end. Your text is never changed.
+- The section sits between `<!-- BEGIN GENERATED CITATION ... -->` and `<!-- END GENERATED CITATION -->` markers. Do not edit it by hand. Edit `CITATION.cff` instead; only the text between the markers is replaced.
+
+To preview the result before opening your PR, run it locally (needs `pip install -r scripts/requirements.txt`):
+
+```bash
+python scripts/citation.py servers/my-server
+```
+
+CI shows a warning, not an error, when the README in your PR is out of date.
+
+### 8. Write `test.py` (recommended)
 
 Create a test script that imports your tools and exercises them locally. See `servers/eve_retrieval/test.py` for an example.
 
-### 6. Test locally
+### 9. Test locally
 
 ```bash
 # stdio mode (for Cursor, Claude Desktop, etc.)
@@ -216,16 +314,16 @@ python server.py --transport streamable-http
 curl http://localhost:8000/mcp
 ```
 
-### 7. Test the Docker build
+### 10. Test the Docker build
 
 ```bash
 # From the repository root
-docker build -f shared/Dockerfile servers/my-server/
+docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my-server/
 ```
 
 This uses the same Dockerfile that CI uses. If it builds locally, it will build in CI.
 
-### 8. Submit your PR
+### 11. Submit your PR
 
 Create a branch, commit your server directory, and open a PR against `main`. The automated checks will run and report any issues.
 
@@ -280,18 +378,26 @@ To request new secrets, open an issue or contact a maintainer with:
 - Where to obtain the value
 - Which server needs it
 
+### User accounts (`environment.yaml`)
+
+When a person must bring their own account, describe it in `servers/<name>/environment.yaml`. The platform reads that file, shows `label` and `help`, links to `url`, and sends the value under `header`. The file is the source of those names. See [Create `environment.yaml`](#5-create-environmentyaml-if-a-user-must-supply-an-account).
+
+CDSE and EFFIS both read `X-CDSE-Client-Id` and `X-CDSE-Client-Secret` from the request. Neither server reads `CDSE_CLIENT_ID` or `CDSE_CLIENT_SECRET`.
+
 ### Per-Request Credential Headers (Proxy Mode)
 
-MCP clients can supply their own upstream API credentials via custom HTTP headers so the server acts as a proxy using the caller's own accounts. When these headers are absent (e.g. stdio transport, or headers not sent), the server falls back to server-level env vars.
+MCP clients can supply their own upstream API credentials via custom HTTP headers so the server acts as a proxy using the caller's own accounts. When these headers are absent (e.g. stdio transport, or headers not sent), most servers fall back to server-level env vars. CDSE and EFFIS do not: they read only `X-CDSE-Client-Id` and `X-CDSE-Client-Secret`.
 
 This pattern allows multiple users to share a single deployed server while each using their own API credentials.
 
-**Resolution order:** per-request headers → server env vars.
+**Resolution order:** per-request headers, then server env vars. CDSE and EFFIS stop after the headers.
 
 #### Supported headers by server
 
 | Server | Header | Purpose |
 |--------|--------|---------|
+| `cdse` | `X-CDSE-Client-Id` | Copernicus Data Space OAuth client ID |
+| `cdse` | `X-CDSE-Client-Secret` | Copernicus Data Space OAuth client secret |
 | `effis` | `X-CDSE-Client-Id` | Copernicus Data Space OAuth client ID |
 | `effis` | `X-CDSE-Client-Secret` | Copernicus Data Space OAuth client secret |
 | `eve_retrieval` | `X-EVE-Token` | EVE API key or pre-obtained access token |
@@ -435,7 +541,9 @@ Every PR is validated automatically. Here is the full set of rules at a glance:
 | Rule | What CI checks |
 |------|---------------|
 | One server per PR | Changed files must touch at most one `servers/<name>/` directory |
-| Required files | `server.py` and `requirements.txt` must exist |
+| Required files | `server.py`, `requirements.txt`, and `CITATION.cff` must exist |
+| Citation metadata | `CITATION.cff` must be valid against the official CFF 1.2.0 schema |
+| README citation | Warning only: `README.md` generated section differs from `CITATION.cff`; it is rewritten after merge |
 | Entrypoint contract | `FastMCP(host="0.0.0.0", port=8000, stateless_http=True)` and `mcp.run(transport="streamable-http")` |
 | Version constraints | Every line in `requirements.txt` must have `>=`, `==`, etc. |
 | No secrets in files | `.env` files, `*.pem`, `*.key`, `credentials.json`, `token.json` are blocked |
@@ -453,11 +561,13 @@ Copy this checklist into your PR description:
 - [ ] PR modifies only one server directory under `servers/`
 - [ ] `server.py` follows the entrypoint contract (FastMCP settings + streamable-http transport)
 - [ ] `requirements.txt` exists and all dependencies have version constraints
+- [ ] `CITATION.cff` lists all authors and is valid CFF 1.2.0
 - [ ] No `.env` files, credentials, or keys committed (only `.env.template`)
 - [ ] No hardcoded secrets in source code (use `os.environ` / `os.getenv`)
 - [ ] `.env.template` uses `${PLACEHOLDER}` syntax for secrets (if applicable)
+- [ ] `environment.yaml` lists each user account, with `header`, and no secret values (if applicable)
 - [ ] No files larger than 5 MB
 - [ ] Local test passes (`python test.py` or manual curl test)
-- [ ] Docker build succeeds (`docker build -f shared/Dockerfile servers/my-server/`)
+- [ ] Docker build succeeds (`docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my-server/`)
 - [ ] If server uses credential headers, added header allowlist to `scripts/deploy_server.py`
 ```

@@ -1,7 +1,9 @@
 # Avoid sending a local cache to the daemon; image builds its own via Dockerfile RUN.
+# CDSE credentials arrive as request headers. Do not copy a local .env into the image.
+.env
 effis_layer/
 __pycache__/
 *.py[cod]
-.env
 .pytest_cache/
+tests/
 .git/

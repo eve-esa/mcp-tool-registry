@@ -1,0 +1,15 @@
+# ESA MOOCs MCP Server
+
+MCP server for semantic search over ESA Earth Observation MOOC transcripts, using a local Qdrant vector store.
+
+<!-- BEGIN GENERATED CITATION: edit CITATION.cff, then run `python scripts/citation.py servers/<name>` -->
+
+## Authors
+
+- **[Eva Gmelich Meijling](https://cin.philab.esa.int/databases/researchers-db/eva-gmelich-meijling)**, [@Evameijling](https://github.com/Evameijling), ESA's Φ-lab
+
+## Citation
+
+Citation metadata lives in [`CITATION.cff`](CITATION.cff). Convert it to BibTeX or APA with [cffconvert](https://github.com/citation-file-format/cffconvert): `cffconvert -i CITATION.cff -f bibtex`.
+
+<!-- END GENERATED CITATION -->
