@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: If you use this MCP server, please cite it using the metadata from this file.
+type: software
+title: Name in Satellite MCP Server
+abstract: >-
+  MCP server that spells a word with letter-shaped places on Earth. The letters
+  come from NASA's "Your Name in Landsat" collection, each a real place with
+  known coordinates, and the same places can be re-imaged with ESA Sentinel-2
+  L2A from the Microsoft Planetary Computer. It returns the letter locations,
+  image strips of the spelled word and time series of the same places.
+authors:
+  - given-names: Eva
+    family-names: Gmelich Meijling
+    alias: Evameijling
+    affiliation: European Space Agency (ESA)
+  - given-names: Antonio
+    family-names: Lopez
+    alias: Lopez-Antonio
+    affiliation: Pi School
+keywords:
+  - mcp
+  - earth-observation
+  - landsat
+  - sentinel-2
+  - outreach
+license: Apache-2.0
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/name-in-satellite

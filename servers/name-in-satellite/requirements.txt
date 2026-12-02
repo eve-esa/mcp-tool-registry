@@ -1,0 +1,8 @@
+# fastmcp is pinned. The launcher (shared/eve_mcp_runtime) imports
+# fastmcp.FastMCP and attaches the files the tools name in their results.
+# 4.1.8 brings mcp 2.x, which dropped mcp.server.fastmcp.
+fastmcp==4.1.8
+httpx>=0.27.0
+pillow>=10.1.0
+shapely>=2.0.0
+numpy>=1.26.0
