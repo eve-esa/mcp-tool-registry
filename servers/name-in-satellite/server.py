@@ -5,13 +5,17 @@ Letters come from NASA's "Your Name in Landsat"
 place with known coordinates (see letters.json, built by build_letters.py).
 The same places can be re-imaged with ESA Sentinel-2 L2A from Microsoft
 Planetary Computer (no account needed).
+
+spell_name and spell_name_timeseries write each PNG or GIF outside this
+folder and name its absolute path in the JSON. The launcher
+(shared/eve_mcp_runtime) attaches those files. python server.py returns
+the paths and sends no bytes.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import inspect
 import io
 import json
 import logging
@@ -20,6 +24,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import unicodedata
 import uuid
 from datetime import date, timedelta
@@ -28,8 +33,7 @@ from typing import Any
 
 import httpx
 import numpy as np
-from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp import Image as McpImage
+from fastmcp import FastMCP
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from shapely.geometry import box, shape
 from shapely.ops import unary_union
@@ -50,13 +54,11 @@ OVERRIDES: dict[str, dict] = json.loads(
 )
 PC_STAC_SEARCH = "https://planetarycomputer.microsoft.com/api/stac/v1/search"
 PC_DATA_BBOX = "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox"
-# Default: the folder that contains the hackathon repo, so generated PNGs stay out of git
-# and out of a registry PR. Falls back to the home directory when deployed elsewhere.
-_PARENTS = Path(__file__).resolve().parents
-_DEFAULT_OUTPUT_DIR = (
-    _PARENTS[3] if len(_PARENTS) > 3 else Path.home()
-) / "name-in-satellite-outputs"
-OUTPUT_DIR = Path(os.getenv("NAME_OUTPUT_DIR", _DEFAULT_OUTPUT_DIR)).resolve()
+# Outside this folder, and outside /root: the launcher skips both.
+# NAME_OUTPUT_DIR overrides it. The system temp dir is /tmp in the shared image.
+OUTPUT_DIR = Path(
+    os.getenv("NAME_OUTPUT_DIR") or Path(tempfile.gettempdir()) / "name-in-satellite"
+).resolve()
 TILE_HEIGHT = 676  # Landsat letter tiles are ~282 x 676 px
 # Second Sentinel-2 search when the requested window has no clear scene.
 FALLBACK_WINDOW = ("2022-01-01", date.today().isoformat())
@@ -79,7 +81,7 @@ S2_STYLES = {
     "false_color": "assets=B08&assets=B04&assets=B03&rescale=0,5000",
 }
 
-mcp = FastMCP("Name in satellite", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("Name in satellite")
 
 
 def _variants(char: str) -> list[str]:
@@ -467,53 +469,14 @@ def _period_plan(
     return [(edges[k], edges[k + 1] - timedelta(days=1)) for k in range(frames)]
 
 
-def _image_content(path: Path) -> McpImage:
-    """Compact image for an MCP response: still strips as JPEG (max 1600 px wide), GIFs as is."""
-    if path.suffix == ".gif":
-        return McpImage(data=path.read_bytes(), format="gif")
-    img = Image.open(path).convert("RGB")
-    if img.width > 1600:
-        img = img.resize((1600, round(img.height * 1600 / img.width)))
-    buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=80)
-    return McpImage(data=buf.getvalue(), format="jpeg")
-
-
-def _tool_with_images(fn):
-    """Register `fn` as an MCP tool with an extra `include_images` argument.
-
-    `fn` returns JSON with file paths on the server's disk (how the notebook calls it
-    directly). The MCP tool also returns the images themselves by default, so remote
-    clients can show them. The EVE chat backend intercepts image content, stores it
-    as an artifact, and gives the model a markdown link instead, so the images appear
-    in the chat. Clients that pass images straight to a non-multimodal model (e.g.
-    the hackathon notebook's agent with EVE-Instruct) must set include_images=false.
-    """
-
-    async def tool(*args: Any, include_images: bool = True, **kwargs: Any) -> Any:
-        text = await fn(*args, **kwargs)
-        result = json.loads(text)
-        paths = [*result.get("images", {}).values(), result.get("gif_path")]
-        if not include_images or "error" in result:
-            return text
-        return [text, *[_image_content(Path(p)) for p in paths if p]]
-
-    signature = inspect.signature(fn)
-    extra = inspect.Parameter(
-        "include_images", inspect.Parameter.KEYWORD_ONLY, default=True, annotation=bool
-    )
-    tool.__signature__ = signature.replace(
-        parameters=[*signature.parameters.values(), extra], return_annotation=Any
-    )
-    tool.__name__ = fn.__name__
-    tool.__doc__ = (fn.__doc__ or "") + (
-        "\n    include_images: also return the images themselves (default true), so the\n"
-        "    chat can show them. When the result contains a markdown image line such as\n"
-        "    ![name](/artifacts/...), put that line in your answer. Set false only if image\n"
-        "    content causes an error (a client that sends images to a text-only model).\n"
-    )
-    mcp.tool(structured_output=False)(tool)
-    return fn
+def _saved_file(path: Path, mime_type: str) -> dict[str, Any]:
+    """File entry the launcher attaches. The path must sit outside this folder."""
+    return {
+        "name": path.name,
+        "path": str(path),
+        "mime_type": mime_type,
+        "bytes": path.stat().st_size,
+    }
 
 
 @mcp.tool()
@@ -550,7 +513,7 @@ async def get_letter_locations(letter: str) -> str:
     )
 
 
-@_tool_with_images
+@mcp.tool()
 async def spell_name(
     text: str,
     source: str = "both",
@@ -566,8 +529,8 @@ async def spell_name(
 
     Every character is drawn as a real place (from NASA's "Your Name in
     Landsat") whose shape resembles that letter. One PNG per source is saved
-    on disk. Call this once: source="both" (default) makes the Landsat and the
-    Sentinel-2 image of the same places in a single call.
+    on disk and named in the result. Call this once: source="both" (default)
+    makes the Landsat and the Sentinel-2 image of the same places in a single call.
 
     Args:
         text:        Word or name to spell, at most 40 characters. Letters a-z,
@@ -596,7 +559,7 @@ async def spell_name(
         seed:        Optional random seed to make the letter choice repeatable.
 
     Returns:
-        JSON with images ({source: PNG path}) and, per letter, the variant_id,
+        JSON with images ({source: name, path, mime_type, bytes}) and, per letter, the variant_id,
         place, lat, lon, and for Sentinel-2 the scene id, acquisition datetime,
         cloud cover, bbox (west,south,east,north), fallback_search, structure
         (edge strength), and skipped (variants tried and rejected). A letter
@@ -693,7 +656,7 @@ async def spell_name(
     for src in sources:
         path = _output_path(slug, src, ".png")
         _render_strip(chars, picks, results[src], letters_out, src).save(path)
-        images[src] = str(path)
+        images[src] = _saved_file(path, "image/png")
 
     return json.dumps({"text": text, "images": images, "letters": letters_out})
 
@@ -746,7 +709,7 @@ async def preview_rotations(
     return str(path)
 
 
-@_tool_with_images
+@mcp.tool()
 async def spell_name_timeseries(
     text: str,
     variant_ids: list[str] | None = None,
@@ -783,7 +746,7 @@ async def spell_name_timeseries(
         seed:        Optional random seed to make the letter choice repeatable.
 
     Returns:
-        JSON with gif_path, the places used, and per frame the period and
+        JSON with gif (name, path, mime_type, bytes), the places used, and per frame the period and
         each letter's scene date (or null if no clear scene was found).
     """
     try:
@@ -883,7 +846,12 @@ async def spell_name_timeseries(
     )
     places = [{"variant_id": v, "place": LETTERS[v]["place"]} for v in picks]
     return json.dumps(
-        {"text": text, "gif_path": str(path), "places": places, "frames": frames_out}
+        {
+            "text": text,
+            "gif": _saved_file(path, "image/gif"),
+            "places": places,
+            "frames": frames_out,
+        }
     )
 
 
@@ -902,9 +870,14 @@ if __name__ == "__main__":
         help="HTTP port (default 8000)",
     )
     args = parser.parse_args()
-    if args.port != mcp.settings.port:
-        mcp.settings.port = args.port
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # port=8000 is the AgentCore contract. --port still overrides it.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=8000 if args.port == 8000 else args.port,
+            path="/mcp",
+            stateless_http=True,
+        )
