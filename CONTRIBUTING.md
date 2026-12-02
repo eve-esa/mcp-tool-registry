@@ -65,7 +65,7 @@ You may include additional Python modules, data files, or subdirectories — eve
 
 ## Quick Start
 
-If you want to get going fast, copy this skeleton into `servers/my-server/server.py`:
+If you want to get going fast, copy this skeleton into `servers/my_server/server.py`:
 
 ```python
 """
@@ -133,7 +133,7 @@ if __name__ == "__main__":
         mcp.run(transport="streamable-http")
 ```
 
-And `servers/my-server/requirements.txt`:
+And `servers/my_server/requirements.txt`:
 
 ```
 mcp[cli]>=1.2.0
@@ -141,7 +141,7 @@ httpx>=0.27.0
 python-dotenv>=1.0.0
 ```
 
-Add your attribution in `servers/my-server/CITATION.cff` (see [step 5](#5-add-citationcff-attribution)). The server README is generated from it after merge.
+Add your attribution in `servers/my_server/CITATION.cff` (see [step 5](#5-add-citationcff-attribution)). The server README is generated from it after merge.
 
 Then test locally, build Docker, and open a PR. The rest of this guide explains each piece in detail.
 
@@ -152,8 +152,10 @@ Then test locally, build Docker, and open a PR. The rest of this guide explains 
 ### 1. Create the server directory
 
 ```bash
-mkdir servers/my-server
+mkdir servers/my_server
 ```
+
+The directory name is the AgentCore runtime name. It must match `[a-zA-Z][a-zA-Z0-9_]{0,47}`: start with a letter, then only letters, digits, and underscores, at most 48 characters. A hyphen is rejected by [`CreateAgentRuntime`](https://docs.aws.amazon.com/bedrock-agentcore-control/latest/APIReference/API_CreateAgentRuntime.html). Use `name_in_satellite`, not `name-in-satellite`. CI checks this.
 
 ### 2. Write `server.py`
 
@@ -275,7 +277,7 @@ authors:
 keywords:
   - earth-observation
 license: Apache-2.0
-repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/my-server
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/my_server
 ```
 
 Rules:
@@ -297,7 +299,7 @@ The README's Authors and Citation section is generated from `CITATION.cff`. You 
 To preview the result before opening your PR, run it locally (needs `pip install -r scripts/requirements.txt`):
 
 ```bash
-python scripts/citation.py servers/my-server
+python scripts/citation.py servers/my_server
 ```
 
 CI shows a warning, not an error, when the README in your PR is out of date.
@@ -310,7 +312,7 @@ Create a test script that imports your tools and exercises them locally. See `se
 
 ```bash
 # stdio mode (for Cursor, Claude Desktop, etc.)
-cd servers/my-server
+cd servers/my_server
 python server.py --transport stdio
 
 # HTTP mode (for curl testing)
@@ -323,7 +325,7 @@ curl http://localhost:8000/mcp
 
 ```bash
 # From the repository root
-docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my-server/
+docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my_server/
 ```
 
 This uses the same Dockerfile that CI uses. If it builds locally, it will build in CI.
@@ -331,7 +333,7 @@ This uses the same Dockerfile that CI uses. If it builds locally, it will build 
 When your server folder has its own `Dockerfile`, CI and the deploy build that file instead:
 
 ```bash
-docker buildx build -f servers/my-server/Dockerfile --build-context runtime=shared servers/my-server/
+docker buildx build -f servers/my_server/Dockerfile --build-context runtime=shared servers/my_server/
 ```
 
 ### 11. Submit your PR
@@ -349,7 +351,7 @@ Do not return a container path from a plain `python server.py`: nothing outside 
 1. **Write the file outside the server folder, and name it with one object.**
 
    ```python
-   out_dir = Path(os.getenv("MY_SERVER_SAVE_DIR") or Path(tempfile.gettempdir()) / "my-server")
+   out_dir = Path(os.getenv("MY_SERVER_SAVE_DIR") or Path(tempfile.gettempdir()) / "my_server")
    out_dir.mkdir(parents=True, exist_ok=True)
    path = out_dir / "severity_map.png"
    path.write_bytes(data)
@@ -388,7 +390,7 @@ Do not return a container path from a plain `python server.py`: nothing outside 
 4. **Test through the launcher.**
 
    ```bash
-   cd servers/my-server
+   cd servers/my_server
    PYTHONPATH=../../shared python -m eve_mcp_runtime server.py --port 8000
    ```
 
@@ -407,7 +409,7 @@ If you use Cursor or Claude Desktop, add the server to your MCP client config po
 ### HTTP mode (curl)
 
 ```bash
-cd servers/my-server
+cd servers/my_server
 python server.py --transport streamable-http
 
 # List tools
@@ -426,7 +428,7 @@ curl -X POST http://localhost:8000/mcp \
 ### Running test.py
 
 ```bash
-cd servers/my-server
+cd servers/my_server
 python test.py
 ```
 
@@ -590,13 +592,13 @@ When you deploy a server with custom headers to AgentCore, you must also configu
        "serpapi": ["X-API-Key"],
        "eve_retrieval": ["X-EVE-Token"],
        # Add your server here:
-       "my-server": ["X-My-Api-Key", "X-My-Api-Secret"],
+       "my_server": ["X-My-Api-Key", "X-My-Api-Secret"],
    }
    ```
 
 2. **Or pass via CLI** when deploying:
    ```bash
-   python scripts/deploy_server.py --server-name my-server --header-allowlist "X-My-Api-Key,X-My-Api-Secret" ...
+   python scripts/deploy_server.py --server-name my_server --header-allowlist "X-My-Api-Key,X-My-Api-Secret" ...
    ```
 
 > **Note:** Header names must be valid HTTP headers (alphanumeric, hyphens, underscores) and cannot start with `x-amz-` or `x-amzn-` (except `X-Amzn-Bedrock-AgentCore-Runtime-Custom-*`). See [AWS docs](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-header-allowlist.html#runtime-header-restrictions) for restricted headers.
@@ -610,6 +612,7 @@ Every PR is validated automatically. Here is the full set of rules at a glance:
 | Rule | What CI checks |
 |------|---------------|
 | One server per PR | Changed files must touch at most one `servers/<name>/` directory |
+| Server directory name | `servers/<name>` matches `[a-zA-Z][a-zA-Z0-9_]{0,47}` (no hyphens); this is the AgentCore runtime name |
 | Required files | `server.py`, `requirements.txt`, and `CITATION.cff` must exist |
 | Citation metadata | `CITATION.cff` must be valid against the official CFF 1.2.0 schema |
 | README citation | Warning only: `README.md` generated section differs from `CITATION.cff`; it is rewritten after merge |
@@ -628,6 +631,7 @@ Copy this checklist into your PR description:
 ### Checklist
 
 - [ ] PR modifies only one server directory under `servers/`
+- [ ] Server directory name matches `[a-zA-Z][a-zA-Z0-9_]{0,47}` (letters, digits, underscores; no hyphens)
 - [ ] `server.py` follows the entrypoint contract (FastMCP settings + streamable-http transport)
 - [ ] `requirements.txt` exists and all dependencies have version constraints
 - [ ] `CITATION.cff` lists all authors and is valid CFF 1.2.0
@@ -637,7 +641,7 @@ Copy this checklist into your PR description:
 - [ ] `environment.yaml` lists each user account, with `header`, and no secret values (if applicable)
 - [ ] No files larger than 5 MB
 - [ ] Local test passes (`python test.py` or manual curl test)
-- [ ] Docker build succeeds (`docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my-server/`, or `-f servers/my-server/Dockerfile` when the server has one)
+- [ ] Docker build succeeds (`docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my_server/`, or `-f servers/my_server/Dockerfile` when the server has one)
 - [ ] If a tool makes files, it names their absolute paths and the server starts through `eve_mcp_runtime`
 - [ ] If server uses credential headers, added header allowlist to `scripts/deploy_server.py`
 ```
