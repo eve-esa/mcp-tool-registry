@@ -7,8 +7,10 @@ Run from this directory: python -m pytest test_charts.py -q
 """
 
 import struct
+from datetime import date
 
 import charts
+import pytest
 
 
 def test_drought_chart_png_is_small_valid_png():
@@ -40,3 +42,26 @@ def test_anomaly_chart_png_is_small_valid_png():
     width, height = struct.unpack(">II", png[16:24])
     assert (width, height) == (800, 480)
     assert len(png) < 50_000
+
+
+def test_window_label_names_the_requested_days():
+    assert charts.window_label(date(2026, 10, 1), date(2026, 10, 31)) == "1–31 Oct"
+    assert charts.window_label(date(2026, 1, 1), date(2026, 10, 31)) == "1 Jan–31 Oct"
+    assert charts.window_label(date(2025, 12, 20), date(2026, 1, 10)) == "20 Dec 2025–10 Jan 2026"
+
+
+def test_anomaly_chart_png_one_panel_is_a_png():
+    panel = {
+        "label": "1–31 Oct\nmean temperature anomaly (°C)",
+        "anomalies": {1991: -1.0, 2026: 0.8},
+        "above": "#d6604d",
+        "below": "#4393c3",
+    }
+    png = charts.anomaly_chart_png([panel], 2026, "Anomaly at test", "footer")
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_anomaly_chart_png_missing_year_raises():
+    panel = {"label": "x", "anomalies": {1991: 1.0}, "above": "#d6604d", "below": "#4393c3"}
+    with pytest.raises(ValueError, match="no bar for 2026"):
+        charts.anomaly_chart_png([panel], 2026, "t", "f")

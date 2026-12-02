@@ -55,6 +55,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 from urllib.parse import urlencode
+from uuid import uuid4
 
 import charts
 import climate
@@ -262,6 +263,16 @@ def _anomalies(values: dict[int, float], baseline: range) -> dict[int, float]:
     return {y: v - normal for y, v in values.items()}
 
 
+def _chart_name(stem: str) -> str:
+    """Build a chart file name that two calls cannot share.
+
+    ``stem`` carries the request, including the baseline. The suffix keeps
+    two concurrent calls with the same stem from writing one file, which the
+    launcher would then attach to the wrong response.
+    """
+    return f"{stem}_{uuid4().hex[:8]}.png"
+
+
 def _save_chart(name: str, png: bytes) -> dict[str, Any]:
     """Write a chart to ``SAVE_DIR`` and return the entry the launcher attaches."""
     SAVE_DIR.mkdir(parents=True, exist_ok=True)
@@ -315,9 +326,10 @@ async def climate_anomaly(
         the anomaly, a z-score, the percentile within the baseline and, for
         precipitation, the percent of normal. Includes a provenance block.
         ``chart`` describes a PNG with one bar per baseline year for the same
-        window (temperature and precipitation anomalies, this period outlined):
-        name, path, mime_type and bytes. Show it in the answer as a markdown
-        image of ``chart.path``.
+        window (temperature and precipitation anomalies, this period outlined).
+        The axis names that window, so a bar is not read as the whole year.
+        ``chart`` has name, path, mime_type and bytes. Show it in the answer
+        as a markdown image of ``chart.path``.
     """
     try:
         lat, lon, how = climate.resolve_location(latitude, longitude, geometry)
@@ -354,11 +366,12 @@ async def climate_anomaly(
         }
 
         years = sorted({*baseline, start.year})
+        window = charts.window_label(start, end)
         panels = [
-            {"label": "Mean temperature\nanomaly (°C)", "above": "#d6604d", "below": "#4393c3",
+            {"label": f"{window}\nmean temperature anomaly (°C)", "above": "#d6604d", "below": "#4393c3",
              "anomalies": _anomalies(climate.yearly_windows(series, "temperature_2m_mean", start, end, years, "mean"),
                                      baseline)},
-            {"label": "Precipitation\nanomaly (mm)", "above": "#1b7837", "below": "#8c510a",
+            {"label": f"{window}\nprecipitation anomaly (mm)", "above": "#1b7837", "below": "#8c510a",
              "anomalies": _anomalies(climate.yearly_windows(series, "precipitation_sum", start, end, years, "sum"),
                                      baseline)},
         ]
@@ -371,7 +384,9 @@ async def climate_anomaly(
             f"{meta['era5_cell_centre'][1]:.2f} · {start.year} outlined"
         )
         png = await asyncio.to_thread(charts.anomaly_chart_png, panels, start.year, title, footer)
-        name = f"anomaly_{start}_{end}_{lat:.2f}_{lon:.2f}.png"
+        name = _chart_name(
+            f"anomaly_{start}_{end}_{lat:.2f}_{lon:.2f}_{baseline.start}-{baseline.stop - 1}"
+        )
         result["chart"] = _save_chart(name, png)
         return json.dumps(result)
     except Exception as exc:  # noqa: BLE001 - every failure goes back to the agent as JSON
@@ -546,7 +561,10 @@ async def drought_history(
         )
         # matplotlib is blocking and CPU-bound; a worker thread keeps the event loop responsive.
         png = await asyncio.to_thread(charts.drought_chart_png, spei, spi, scale, title, footer)
-        name = f"drought_spei{scale}_{months}m_{lat:.2f}_{lon:.2f}_{latest['month']}.png"
+        name = _chart_name(
+            f"drought_spei{scale}_{months}m_{lat:.2f}_{lon:.2f}_{latest['month']}_"
+            f"{baseline.start}-{baseline.stop - 1}"
+        )
 
         driest = min(history, key=lambda e: e["spei"])
         summary = {

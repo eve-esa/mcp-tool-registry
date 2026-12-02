@@ -18,6 +18,7 @@ plotting backend, and the charts without network access.
 from __future__ import annotations
 
 import io
+from datetime import date
 
 import matplotlib
 from PIL import Image as PILImage  # Pillow ships with matplotlib
@@ -95,6 +96,19 @@ def drought_chart_png(
     return _compact_png(rendered.getvalue())
 
 
+def window_label(start: date, end: date) -> str:
+    """Name the calendar window a bar stands for, without a leading zero on the day.
+
+    Same month collapses to the days ("1–31 Oct"). A window that crosses into
+    another year keeps both years, so December–January is not read as one year.
+    """
+    if start.year == end.year and start.month == end.month:
+        return f"{start.day}–{end.day} {start.strftime('%b')}"
+    if start.year == end.year:
+        return f"{start.day} {start.strftime('%b')}–{end.day} {end.strftime('%b')}"
+    return f"{start.day} {start.strftime('%b')} {start.year}–{end.day} {end.strftime('%b')} {end.year}"
+
+
 def anomaly_chart_png(panels: list[dict], highlight_year: int, title: str, footer: str) -> bytes:
     """Render one bar per year for the same calendar window, one panel per variable.
 
@@ -113,34 +127,41 @@ def anomaly_chart_png(panels: list[dict], highlight_year: int, title: str, foote
     Returns:
         PNG bytes, 800x480 px, palette-compressed by ``_compact_png``.
     """
-    fig, axes = plt.subplots(len(panels), 1, figsize=(8, 4.8), dpi=100, sharex=True)
-    for ax, panel in zip(axes, panels, strict=True):
-        years = sorted(panel["anomalies"])
-        values = [panel["anomalies"][y] for y in years]
-        colours = [panel["above"] if v >= 0 else panel["below"] for v in values]
-        bars = ax.bar(years, values, color=colours, width=0.8, zorder=2)
-        current = bars[years.index(highlight_year)]
-        current.set_edgecolor("black")
-        current.set_linewidth(1.6)
-        ax.annotate(
-            f"{highlight_year}: {panel['anomalies'][highlight_year]:+.1f}",
-            (highlight_year, panel["anomalies"][highlight_year]),
-            xytext=(0, 4 if panel["anomalies"][highlight_year] >= 0 else -10),
-            textcoords="offset points", ha="center", fontsize=7.5, fontweight="bold",
-        )
-        ax.axhline(0, color="#525252", linewidth=0.8, zorder=1)
-        ax.set_ylabel(panel["label"], fontsize=8)
-        ax.grid(axis="y", linewidth=0.3, zorder=0)
-        ax.margins(y=0.15)  # room for the label above or below the highlighted bar
-    axes[0].set_title(title, fontsize=10, loc="left")
-    axes[-1].tick_params(axis="x", labelsize=8)
-    fig.text(0.01, 0.01, footer, fontsize=6.5, color="#525252")
-    fig.tight_layout(rect=(0, 0.04, 1, 1))
+    # squeeze=False keeps a 2-D array even for one panel. A bare Axes is not iterable.
+    fig, axes = plt.subplots(len(panels), 1, figsize=(8, 4.8), dpi=100, sharex=True, squeeze=False)
+    try:
+        flat = axes.ravel()
+        for ax, panel in zip(flat, panels, strict=True):
+            years = sorted(panel["anomalies"])
+            if highlight_year not in panel["anomalies"]:
+                raise ValueError(f"no bar for {highlight_year}")
+            values = [panel["anomalies"][y] for y in years]
+            colours = [panel["above"] if v >= 0 else panel["below"] for v in values]
+            bars = ax.bar(years, values, color=colours, width=0.8, zorder=2)
+            current = bars[years.index(highlight_year)]
+            current.set_edgecolor("black")
+            current.set_linewidth(1.6)
+            ax.annotate(
+                f"{highlight_year}: {panel['anomalies'][highlight_year]:+.1f}",
+                (highlight_year, panel["anomalies"][highlight_year]),
+                xytext=(0, 4 if panel["anomalies"][highlight_year] >= 0 else -10),
+                textcoords="offset points", ha="center", fontsize=7.5, fontweight="bold",
+            )
+            ax.axhline(0, color="#525252", linewidth=0.8, zorder=1)
+            ax.set_ylabel(panel["label"], fontsize=8)
+            ax.grid(axis="y", linewidth=0.3, zorder=0)
+            ax.margins(y=0.15)  # room for the label above or below the highlighted bar
+        flat[0].set_title(title, fontsize=10, loc="left")
+        flat[-1].tick_params(axis="x", labelsize=8)
+        fig.text(0.01, 0.01, footer, fontsize=6.5, color="#525252")
+        fig.tight_layout(rect=(0, 0.04, 1, 1))
 
-    rendered = io.BytesIO()
-    fig.savefig(rendered, format="png")
-    plt.close(fig)
-    return _compact_png(rendered.getvalue())
+        rendered = io.BytesIO()
+        fig.savefig(rendered, format="png")
+        png = rendered.getvalue()
+    finally:
+        plt.close(fig)
+    return _compact_png(png)
 
 
 def _compact_png(png: bytes, colours: int = 64) -> bytes:

@@ -63,6 +63,7 @@ async def main() -> None:
                   f"({p['percent_of_normal']}% of normal)")
             assert t["baseline_samples"] == 30
             assert anomaly["provenance"]["model"] == "era5"
+            assert "1991-2020" in anomaly["chart"]["name"]
             print(f"Anomaly chart: {anomaly['chart']['name']} attached")
 
             drought = await call(session, "drought_index", {"geometry": SOUBRE_PLOT, "scales": [3, 6, 12]})
@@ -88,6 +89,7 @@ async def main() -> None:
             assert len(history["series"]) >= 12 and history["series"][-1] == history["latest"]
             name = history["chart"]["name"]
             assert history["chart"]["path"] == name, "start the server through eve_mcp_runtime"
+            assert "1991-2020" in name
             assert set(history["driest_month"]) == set(history["series"][0])
             images = [block for block in result.content if isinstance(block, ImageContent)]
             assert len(images) == 1 and images[0].mime_type == "image/png"
