@@ -679,14 +679,20 @@ class _Found:
 
 
 async def _gather(
-    params: dict[str, Any], place: _Place, alertlevel: Any, active_only: bool
+    params: dict[str, Any], place: _Place, alertlevel: Any, active_only: bool,
+    started_by: str | None = None,
 ) -> _Found:
-    """Fetch every matching event (up to FETCH_LIMIT), with the follow-up searches an agent would otherwise make."""
+    """Fetch every matching event (up to FETCH_LIMIT), with the follow-up searches an agent would otherwise make.
+
+    started_by keeps only events that started on or before that date.
+    """
 
     def keep(features: list[dict]) -> list[tuple[dict, dict]]:
         pairs = [(f, _compact(f)) for f in features]
         if active_only:
             pairs = [(f, e) for f, e in pairs if e["is_current"] or e["_recent"]]
+        if started_by:
+            pairs = [(f, e) for f, e in pairs if (e["from_date"] or "") <= started_by]
         return pairs
 
     # Count first (one fast request per name). The statistic endpoint has no
@@ -863,8 +869,9 @@ async def search_gdacs_events(
     to_date: End date, YYYY-MM-DD; needs from_date.
     active_only: Droughts, floods, cyclones and wildfires still ongoing,
         plus earthquakes and eruptions from the last 7 days (single moments,
-        so recent, not ongoing). If none match, the response says so and
-        gives the most recent match instead.
+        so recent, not ongoing). With dates, only those that overlap the
+        period. If none match, the response says so and gives the most
+        recent match instead.
     min_severity: Minimum size in the hazard's unit: magnitude (EQ), wind
         km/h (TC) or burnt hectares (WF). Set eventlist to that hazard.
     max_results: How many key events to list, 1-100 (default 20). The
@@ -971,9 +978,13 @@ async def search_gdacs_events(
     included_green = "Green" in levels
     # GDACS's dates match events that overlap the period, so for active_only
     # only events updated in the active window are needed: the same results,
-    # without paging through a year of finished events.
+    # without paging through a year of finished events. A to_date before that
+    # window would make an empty or inverted range, which GDACS ignores and
+    # answers with this week's events; it is applied to the results instead.
     cutoff = (today - timedelta(days=ACTIVE_WINDOW_DAYS)).isoformat()
     active_params = {**params, "fromDate": max(start or cutoff, cutoff)}
+    if end and end < active_params["fromDate"]:
+        del active_params["toDate"]
 
     # What was searched: in every response, including empty ones.
     searched_meta: dict[str, Any] = {
@@ -994,7 +1005,10 @@ async def search_gdacs_events(
         searched_meta["name_searched"] = name
 
     try:
-        found = await _gather(active_params if active_only else params, place, alertlevel, active_only)
+        if active_only:
+            found = await _gather(active_params, place, alertlevel, True, started_by=end)
+        else:
+            found = await _gather(params, place, alertlevel, False)
         if active_only and not found.pairs:
             # "Is anything active?" -> no; the agent then needs the most
             # recent event, so fetch it here rather than leave a second

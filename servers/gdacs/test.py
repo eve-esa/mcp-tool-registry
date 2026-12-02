@@ -424,6 +424,16 @@ async def test_since_days_and_active(session: ClientSession) -> None:
     default = await _call(session, {"eventlist": "TC", "active_only": True})
     if "error" not in every_level:
         assert "error" not in default, f"Active cyclones exist but the default search found none: {default}"
+
+    # A past period with active_only: events must overlap the period, not
+    # just be active this week.
+    past = await _call(session, {"eventlist": "FL", "from_date": "2024-01-01", "to_date": "2024-01-31",
+                                 "active_only": True})
+    assert "error" not in past, past
+    for e in past["events"]:
+        assert e["from_date"] <= "2024-01-31", e
+    if not past["events"]:
+        assert past["most_recent"]["from_date"] <= "2024-01-31", past["most_recent"]
     print("  [PASS] since_days and active_only work")
 
 
