@@ -32,6 +32,7 @@ from validate_pr import (  # noqa: E402, I001
     check_readme_citation,
     check_requirements_txt,
     check_required_files,
+    check_server_name,
     check_single_server,
     extract_server_names,
     has_infra_changes,
@@ -138,6 +139,27 @@ class TestSingleServer:
         errors = check_single_server(files)
         assert len(errors) == 1
         assert "single-server" in errors[0].check
+
+
+# ─── 1b. Server directory name ─────────────────────────────────────────
+
+
+class TestServerName:
+    def test_underscore_name_passes(self):
+        assert check_server_name("name_in_satellite") == []
+
+    def test_hyphen_is_rejected(self):
+        errors = check_server_name("name-in-satellite")
+        assert len(errors) == 1
+        assert errors[0].check == "server-name"
+
+    def test_leading_digit_is_rejected(self):
+        errors = check_server_name("1server")
+        assert len(errors) == 1
+
+    def test_name_longer_than_48_characters_is_rejected(self):
+        errors = check_server_name("a" * 49)
+        assert len(errors) == 1
 
 
 # ─── 2. Required files ─────────────────────────────────────────────────

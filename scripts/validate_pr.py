@@ -4,18 +4,19 @@ Validate a pull request against the MCP server monorepo conventions.
 Checks performed (exit code 1 on any failure):
     1. Single-server scope — PR touches at most one server directory
     2. Required files      — server.py, requirements.txt and CITATION.cff exist
-    3. No secrets          — no .env, .pem, .key, credentials committed
-    4. Entrypoint schema   — server.py follows the AgentCore contract
-    5. requirements.txt    — non-empty, all deps have version constraints
-    6. .env.template       — only ${PLACEHOLDER} patterns, no leaked secrets
-    7. File size guard     — no file exceeds MAX_FILE_SIZE_MB
-    8. Hardcoded secrets   — scan source files for inline credentials
-    9. CITATION.cff        — valid Citation File Format 1.2.0
+    3. Server directory    — name matches AgentCore agentRuntimeName
+    4. No secrets          — no .env, .pem, .key, credentials committed
+    5. Entrypoint schema   — server.py follows the AgentCore contract
+    6. requirements.txt    — non-empty, all deps have version constraints
+    7. .env.template       — only ${PLACEHOLDER} patterns, no leaked secrets
+    8. File size guard     — no file exceeds MAX_FILE_SIZE_MB
+    9. Hardcoded secrets   — scan source files for inline credentials
+   10. CITATION.cff        — valid Citation File Format 1.2.0
 
 Non-blocking checks (warnings only — do NOT fail the build):
-   10. README citation     — README.md generated section matches CITATION.cff
+   11. README citation     — README.md generated section matches CITATION.cff
                              (.github/workflows/sync-readmes.yml writes it after merge)
-   11. Ruff lint           — run ruff on the server directory, report findings
+   12. Ruff lint           — run ruff on the server directory, report findings
 
 Usage:
     python scripts/validate_pr.py                     # auto-detect via git diff
@@ -34,6 +35,9 @@ from pathlib import Path
 from citation import CFF_FILENAME, README_FILENAME, load_cff, render_readme, validate_cff
 
 MAX_FILE_SIZE_MB = 5
+# CreateAgentRuntime agentRuntimeName. A hyphen is rejected.
+# https://docs.aws.amazon.com/bedrock-agentcore-control/latest/APIReference/API_CreateAgentRuntime.html
+SERVER_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,47}$")
 REQUIRED_SERVER_FILES = ["server.py", "requirements.txt", CFF_FILENAME]
 FORBIDDEN_FILE_PATTERNS = [
     "*.pem",
@@ -165,6 +169,20 @@ def check_required_files(server_name: str) -> list[ValidationError]:
                 )
             )
     return errors
+
+
+def check_server_name(server_name: str) -> list[ValidationError]:
+    """The directory name is passed to AgentCore as agentRuntimeName."""
+    if SERVER_NAME_RE.fullmatch(server_name):
+        return []
+    return [
+        ValidationError(
+            "server-name",
+            f"servers/{server_name}: directory name must match "
+            "[A-Za-z][A-Za-z0-9_]{0,47}. AgentCore uses it as agentRuntimeName "
+            "and rejects hyphens. Use name_in_satellite, not name-in-satellite.",
+        )
+    ]
 
 
 def check_no_secrets(changed_files: list[str]) -> list[ValidationError]:
@@ -520,6 +538,7 @@ def main() -> None:
 
     servers = extract_server_names(changed_files)
     for server_name in servers:
+        all_errors.extend(check_server_name(server_name))
         all_errors.extend(check_required_files(server_name))
         all_errors.extend(check_entrypoint_schema(server_name))
         all_errors.extend(check_requirements_txt(server_name))
