@@ -2,7 +2,7 @@
 GDACS (Disasters) MCP Server
 ============================
 An MCP server providing global natural disaster and hazard monitoring
-via GDACS (Global Disaster Alert and Coordination System), a joint
+via GDACS (Global Disaster Awareness and Coordination System), a joint
 initiative of the UN and European Commission. Use to search for
 natural disaster events worldwide covering earthquakes, floods,
 volcanoes, wildfires, droughts and tropical cyclones (GDACS's search
@@ -820,7 +820,7 @@ async def search_gdacs_events(
     """Search GDACS for natural disasters worldwide, current or past.
 
     Earthquakes, floods, tropical cyclones, volcanoes, wildfires and
-    droughts, from the Global Disaster Alert and Coordination System.
+    droughts, from the Global Disaster Awareness and Coordination System.
     GDACS records events that have happened; it has no forecasts.
 
     Large searches: GDACS returns 100 events per page, and the tool reads
