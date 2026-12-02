@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression checks for name-in-satellite. No network."""
+"""Regression checks for name_in_satellite. No network."""
 
 from __future__ import annotations
 

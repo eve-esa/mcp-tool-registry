@@ -43,7 +43,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
     stream=sys.stderr,
 )
-logger = logging.getLogger("name-in-satellite-mcp")
+logger = logging.getLogger("name_in_satellite")
 
 LETTERS: dict[str, dict] = json.loads(
     Path(__file__).with_name("letters.json").read_text()
@@ -57,7 +57,7 @@ PC_DATA_BBOX = "https://planetarycomputer.microsoft.com/api/data/v1/item/bbox"
 # Outside this folder, and outside /root: the launcher skips both.
 # NAME_OUTPUT_DIR overrides it. The system temp dir is /tmp in the shared image.
 OUTPUT_DIR = Path(
-    os.getenv("NAME_OUTPUT_DIR") or Path(tempfile.gettempdir()) / "name-in-satellite"
+    os.getenv("NAME_OUTPUT_DIR") or Path(tempfile.gettempdir()) / "name_in_satellite"
 ).resolve()
 TILE_HEIGHT = 676  # Landsat letter tiles are ~282 x 676 px
 # Second Sentinel-2 search when the requested window has no clear scene.
