@@ -823,6 +823,15 @@ async def search_gdacs_events(
     droughts, from the Global Disaster Alert and Coordination System.
     GDACS records events that have happened; it has no forecasts.
 
+    Large searches: GDACS returns 100 events per page, and the tool reads
+    up to 2,000 events per search (per country when countries are given).
+    A sea, bbox or near search reads the wider search and filters by
+    coordinates, so it can take a minute or more. When there are more
+    matches than it reads, tell_user says so: counts stay exact where
+    GDACS can count them, otherwise total_is_lower_bound is true, and the
+    largest events, ongoing count and most_recent come from the events
+    read.
+
     Args:
     eventlist: "EQ" earthquake, "FL" flood, "TC" tropical cyclone, "VO"
         volcano, "WF" wildfire, "DR" drought, or a list. Unset: all.
@@ -859,13 +868,14 @@ async def search_gdacs_events(
     min_severity: Minimum size in the hazard's unit: magnitude (EQ), wind
         km/h (TC) or burnt hectares (WF). Set eventlist to that hazard.
     max_results: How many key events to list, 1-100 (default 20). The
-        summary always covers every match.
+        summary covers every match, within the limits above.
     format: "compact" (default) or "geojson" (full features, for maps).
 
     Returns:
         JSON. note (when present): instructions for you. tell_user (when
-        present): caveats to include in the answer. total: matching events.
-        summary, computed from every match: by_type, by_alert_level,
+        present): caveats to include in the answer. total: matching events
+        (a minimum when total_is_lower_bound is true).
+        summary, computed from every match within the limits above: by_type, by_alert_level,
         countries (most first, up to 50), ongoing (how many droughts,
         floods, cyclones and wildfires are still going), date_span, largest (per hazard: the biggest by magnitude, wind,
         burnt area or drought area) and wildfire_burnt_area_ha.
@@ -873,8 +883,9 @@ async def search_gdacs_events(
         events, highest alert level first, then most recent, each with name,
         alert_level, countries, from_date, is_current, then to_date for an
         event that has ended or last_updated for one still going (GDACS's
-        latest update, not an end date), severity, lat, lon, report_url. On
-        failure or no match, "error" says why.
+        latest update, not an end date), severity, lat, lon, report_url.
+        truncated: true when events does not list every match. On failure
+        or no match, "error" says why.
     """
 
     today = datetime.now(UTC).date()
