@@ -174,7 +174,7 @@ Your `server.py` must satisfy these rules (CI enforces them automatically):
   if __name__ == "__main__":
       import argparse
       parser = argparse.ArgumentParser()
-      parser.add_argument("--transport", choices=["stdio", "http"], default="http")
+      parser.add_argument("--transport", choices=["stdio", "streamable-http"], default="streamable-http")
       args = parser.parse_args()
       if args.transport == "stdio":
           mcp.run(transport="stdio")
