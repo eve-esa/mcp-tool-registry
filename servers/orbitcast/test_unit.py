@@ -1,0 +1,274 @@
+"""
+Offline checks for OrbitCast: python -m pytest test_unit.py
+
+No network: no CelesTrak, ESA or Open-Meteo call. The live end-to-end checks are in test.py.
+
+    Inputs       AOI parsing (bbox, point, place name) and the time window (past dates, end before start)
+    Satellites   a satellite defined in a call is visible only inside that call, also across threads;
+                 invalid definitions are rejected; {"name": ...} alone names a catalogue satellite; the orbit's
+                 source is reported and a NORAD id whose CelesTrak name does not match is flagged; without
+                 an id the name is looked up on CelesTrak
+    Missions     missions and satellites add up; satellites alone mean only those
+    Revisits     reference time required; repeat-cycle dates the orbit does not confirm are flagged; a satellite
+                 defined in a call gets same-direction, same-track passes from its orbit
+    Merge        planned / dropped / extra data takes; Sentinel-2 gets no mode
+    Fallback     without orbit data, forecast lists ESA's planned Sentinel-1/2 images and warns
+    Output       compact sources, safe and unique file names, the PNG preview
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+os.environ.setdefault("ORBITCAST_OUTPUT", tempfile.mkdtemp(prefix="orbitcast_unit_"))
+os.environ.setdefault("ORBITCAST_CACHE", tempfile.mkdtemp(prefix="orbitcast_unit_cache_"))
+sys.path.insert(0, str(HERE))
+
+from orbitcast import catalog, files, forecast  # noqa: E402
+from orbitcast.geo import UTC, parse_aoi  # noqa: E402
+
+# Sentinel-3A TLE (NORAD 41335), epoch 2026-12-03: only parsed, never propagated far from its epoch here.
+TLE = ("1 41335U 16011A   26337.22951453  .00000064  00000+0  44627-4 0  9993",
+       "2 41335  98.6276  42.1774 0000943  84.1102 276.0186 14.26739938562165")
+SPEC = {"name": "SAT-TEST", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km": 1270}
+
+
+# ---------- Inputs ----------
+def test_aoi_bbox_point_and_place_name():
+    assert parse_aoi("-0.55,39.25,-0.25,39.55").bounds == pytest.approx((-0.55, 39.25, -0.25, 39.55))
+    west, south, east, north = parse_aoi("-0.38,39.47").bounds  # point -> 10 km box
+    assert west < -0.38 < east and south < 39.47 < north
+    with pytest.raises(ValueError, match="coordinates"):
+        parse_aoi("Valencia")
+
+
+def test_window_rejects_past_and_inverted():
+    with pytest.raises(ValueError, match="Today is"):
+        forecast.window("2024-06-01T00:00:00Z", "", 10)
+    start = (dt.datetime.now(UTC) + dt.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    end = (dt.datetime.now(UTC) + dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with pytest.raises(ValueError, match="not after"):
+        forecast.window(start, end, 10)
+
+
+# ---------- Satellites defined in a call ----------
+def test_call_satellite_exists_only_inside_the_call():
+    with catalog.call_satellites([SPEC, "LANDSAT 9"]) as names:
+        assert names == ["SAT-TEST", "LANDSAT 9"]
+        assert catalog.ACTIVE["SAT-TEST"] == "SAT-TEST"
+        assert catalog.SENSORS["SAT-TEST"]["repeat_days"] == 0  # no cycle: revisits come from the orbit
+        assert catalog.call_tles()["SAT-TEST"] == TLE
+    assert "SAT-TEST" not in catalog.ACTIVE
+    assert "SAT-TEST" not in catalog.SENSORS
+    assert catalog.call_tles() == {}
+
+
+def test_call_satellites_are_isolated_across_threads():
+    seen, barrier = {}, threading.Barrier(2)
+
+    def worker(tag):
+        with catalog.call_satellites([{**SPEC, "name": f"SAT-{tag}"}]):
+            barrier.wait()  # both calls are open at the same time
+            seen[tag] = sorted(name for name in catalog.ACTIVE if name.startswith("SAT-"))
+
+    threads = [threading.Thread(target=worker, args=(tag,)) for tag in "AB"]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert seen == {"A": ["SAT-A"], "B": ["SAT-B"]}
+
+
+@pytest.mark.parametrize("spec, message", [
+    ({"name": "X", "tle_line1": TLE[0], "tle_line2": TLE[1]}, "swath_km"),
+    ({"name": "X", "swath_km": 100}, "norad_id"),
+    ({"name": "X", "swath_km": 100, "tle_line1": "1 bad", "tle_line2": "2 bad"}, "69-character"),
+    ({**SPEC, "name": "LANDSAT 9"}, "already in the catalogue"),
+    ({**SPEC, "mission": "S2"}, "already used"),
+    ({**SPEC, "near_km": 500, "far_km": 100}, "near_km must be smaller"),
+])
+def test_invalid_definitions_are_rejected(spec, message):
+    with pytest.raises(ValueError, match=message), catalog.call_satellites([spec]):
+        pass
+
+
+def test_name_only_object_is_the_catalogue_satellite():
+    with catalog.call_satellites([{"name": "landsat 9", "norad_id": 0, "tle_line1": "", "swath_km": 0.0,
+                                   "near_km": None, "optical": True}]) as names:
+        assert names == ["LANDSAT 9"]
+
+
+def test_missions_and_satellites_add_up():
+    missions, names = catalog.select_satellites(["LANDSAT"], ["SENTINEL-1C"])
+    assert set(names) == {"LANDSAT 8", "LANDSAT 9", "SENTINEL-1C"} and set(missions) == {"LANDSAT", "S1"}
+    assert catalog.select_satellites(None, ["SENTINEL-1C"])[1] == ["SENTINEL-1C"]
+
+
+def test_orbit_source_is_reported_and_a_wrong_id_flagged(monkeypatch):
+    from orbitcast import orbits
+    monkeypatch.setattr(orbits, "fetch_tle_by_norad", lambda norad_id: ("ISS (ZARYA)", *TLE))
+    with catalog.call_satellites([{**SPEC, "tle_line1": "", "tle_line2": "", "norad_id": 25544}]):
+        note = catalog.call_notes()[0]
+    assert note["orbit"] == "CelesTrak NORAD 25544: ISS (ZARYA)" and "does not look like SAT-TEST" in note["warning"]
+    with catalog.call_satellites([SPEC]):
+        assert catalog.call_notes() == [{"name": "SAT-TEST", "orbit": "TLE given in the call, epoch 2026-12-03"}]
+    assert catalog._same_satellite("SAOCOM-1A", "SAOCOM 1A") and not catalog._same_satellite("PRISMA", "ISS (ZARYA)")
+
+
+def test_orbit_is_looked_up_by_name(monkeypatch):
+    from orbitcast import orbits
+    tle_b = (TLE[0].replace("41335", "46265"), TLE[1].replace("41335", "46265"))
+    queries = []
+
+    def celestrak(params, what):
+        queries.append(params)
+        return {"SAOCOM 1A": TLE, "SAOCOM 1B": tle_b} if params == {"NAME": "SAOCOM"} else {}
+
+    monkeypatch.setattr(orbits, "load_tles", lambda: ({}, {}))
+    monkeypatch.setattr(orbits, "_celestrak_gp", celestrak)
+    monkeypatch.setattr(orbits, "_NAME_TLES", {})
+    with catalog.call_satellites([{"name": "SAOCOM-1A", "near_km": 200, "far_km": 520, "optical": False}]):
+        assert catalog.call_notes()[0]["orbit"] == "CelesTrak NORAD 41335: SAOCOM 1A (found by name)"
+    with pytest.raises(ValueError, match=r"no satellite named SAOCOM-1C; close names: \['SAOCOM 1A \(NORAD 41335"):
+        orbits.fetch_tle_by_name("SAOCOM-1C")
+    with pytest.raises(ValueError, match="lists no satellite named PRISMA. Give its norad_id"):
+        orbits.fetch_tle_by_name("PRISMA")
+    assert queries[0] == {"NAME": "SAOCOM"}
+
+
+def test_unknown_name_is_rejected():
+    with pytest.raises(ValueError, match="Unknown satellites"), catalog.call_satellites(["SAT-NOPE"]):
+        pass
+
+
+# ---------- Revisits ----------
+def test_revisit_needs_a_reference_time():
+    with pytest.raises(ValueError, match="reference_time_utc is required"):
+        forecast.revisits("LANDSAT 9", "", "-0.55,39.25,-0.25,39.55")
+
+
+def test_revisit_flags_dates_the_orbit_does_not_confirm(monkeypatch):
+    monkeypatch.setattr(forecast, "predict_geometric", lambda *args, **kwargs: ([], {}, []))
+    ref = forecast._iso(dt.datetime.now(UTC) - dt.timedelta(days=1))
+    result = forecast.revisits("LANDSAT 9", ref, "-0.55,39.25,-0.25,39.55", count=2)
+    assert [r["confidence"] for r in result["revisits"]] == ["no_pass_found", "no_pass_found"]
+    assert "not a pass of this satellite" in result["warnings"][0]
+
+
+def test_call_satellite_revisits_come_from_its_orbit(monkeypatch):
+    t0 = dt.datetime.now(UTC) + dt.timedelta(days=1)
+
+    def pass_(days, direction, offset_km):
+        return {"time_utc": forecast._iso(t0 + dt.timedelta(days=days)), "satellite": "SAT-TEST",
+                "mission": "SAT-TEST", "direction": direction, "coverage_pct": 100.0, "confidence": "geometric",
+                "track_offset_km": offset_km}
+
+    def orbit(aoi, start, end, names, *args, **kwargs):
+        passes = [pass_(0, "descending", 200.0), pass_(3, "descending", 290.0),  # other track
+                  pass_(5, "ascending", 201.0),                                  # other direction
+                  pass_(27, "descending", 203.5)]                                # same track: the revisit
+        return [p for p in passes if start <= forecast.parse_time(p["time_utc"]) <= end], {}, {}
+
+    monkeypatch.setattr(forecast, "predict_geometric", orbit)
+    with catalog.call_satellites([SPEC]):
+        result = forecast.revisits("SAT-TEST", forecast._iso(t0), "-0.55,39.25,-0.25,39.55", count=2)
+    assert [r["time_utc"] for r in result["revisits"]] == [forecast._iso(t0 + dt.timedelta(days=27))]
+    assert result["revisits"][0]["track_shift_km"] == 3.5 and "track_offset_km" not in result["revisits"][0]
+    assert "1 of 2 revisits" in result["warnings"][0]
+
+
+# ---------- Merge of orbit passes and ESA data takes ----------
+def _take(satellite, start, mode):
+    return {"satellite": satellite, "start": start, "end": start + dt.timedelta(minutes=2), "mode": mode,
+            "relative_orbit": "8", "datatake": "D1", "polarisation": "DV" if mode == "IW" else None,
+            "plan_coverage_pct": 100.0}
+
+
+def test_merge_labels_drops_and_adds():
+    t0 = dt.datetime(2030, 1, 1, 10, tzinfo=UTC)
+    iso = forecast._iso
+    geo = [
+        {"time_utc": iso(t0), "satellite": "SENTINEL-1C", "mission": "S1", "confidence": "geometric"},
+        {"time_utc": iso(t0 + dt.timedelta(hours=5)), "satellite": "SENTINEL-1C", "mission": "S1",
+         "confidence": "geometric"},  # inside the plan horizon, no data take: dropped
+        {"time_utc": iso(t0), "satellite": "SENTINEL-2B", "mission": "S2", "confidence": "geometric"},
+    ]
+    takes = [_take("SENTINEL-1C", t0, "IW"), _take("SENTINEL-2B", t0, "NOBS"),
+             _take("SENTINEL-1C", t0 + dt.timedelta(days=1), "EW")]  # no matching pass: added
+    horizon = {"SENTINEL-1C": iso(t0 + dt.timedelta(days=5)), "SENTINEL-2B": iso(t0 + dt.timedelta(days=5))}
+    merged, dropped = forecast.merge(geo, takes, horizon)
+    assert dropped == 1
+    by_key = {(p["satellite"], p["time_utc"]): p for p in merged}
+    s1 = by_key[("SENTINEL-1C", iso(t0))]
+    assert s1["confidence"] == "planned" and s1["mode"] == "IW" and s1["polarisation"] == "DV"
+    s2 = by_key[("SENTINEL-2B", iso(t0))]
+    assert s2["confidence"] == "planned" and "mode" not in s2
+    extra = by_key[("SENTINEL-1C", iso(t0 + dt.timedelta(days=1)))]
+    assert extra["confidence"] == "planned" and extra["mode"] == "EW" and "note" in extra
+
+
+# ---------- Without orbit data ----------
+def test_forecast_falls_back_to_esa_plans(monkeypatch):
+    start = dt.datetime.now(UTC) + dt.timedelta(hours=6)
+
+    def no_orbits(*args, **kwargs):
+        raise RuntimeError("No TLEs: CelesTrak unreachable (ConnectTimeout) and nothing cached.")
+
+    def plans(mission, aoi, window_start, window_end):
+        takes = [_take("SENTINEL-1C", start, "IW")] if mission == "S1" else []
+        return takes, {"plan_horizon_utc": {"SENTINEL-1C": forecast._iso(start + dt.timedelta(days=9))}}
+
+    def no_clouds(aoi):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(forecast, "predict_geometric", no_orbits)
+    monkeypatch.setattr(forecast, "planned_takes", plans)
+    monkeypatch.setattr(forecast, "cloud_series", no_clouds)
+    result = forecast.forecast("-0.55,39.25,-0.25,39.55", days=3)
+    assert [p["satellite"] for p in result["timeline"]] == ["SENTINEL-1C"]
+    assert result["timeline"][0]["confidence"] == "planned"
+    assert "orbit data unavailable" in result["timeline"][0]["note"]
+    assert any("LANDSAT cannot be forecast" in warning for warning in result["warnings"])
+
+    # Landsat alone has no plan to fall back on: the error stays
+    with pytest.raises(RuntimeError, match="No TLEs"):
+        forecast.forecast("-0.55,39.25,-0.25,39.55", days=3, missions=["LANDSAT"])
+
+
+# ---------- Output ----------
+def test_sources_keep_only_what_the_model_needs():
+    provenance = {"tle_source": "x", "tle_fetched_utc": "2026-12-03T13:25:34Z", "propagator": "SGP4",
+                  "swath_km": {"S1": [343, 617]}, "cloud_source": "Open-Meteo",
+                  "S1_plan": {"plan_files": [{"file": "f", "sha256": "abc"}],
+                              "plan_horizon_utc": {"SENTINEL-1C": "2026-12-24T20:13:00Z"}}}
+    assert forecast.sources(provenance) == {
+        "orbits": "CelesTrak TLE (SGP4), fetched 2026-12-03T13:25:34Z",
+        "esa_plan_horizon_utc": {"SENTINEL-1C": "2026-12-24T20:13:00Z"}, "clouds": "Open-Meteo"}
+
+
+def test_file_names_are_safe_and_unique():
+    first, second = files._stem("../../etc/passwd.geojson", "x"), files._stem("../../etc/passwd.geojson", "x")
+    assert "/" not in first and first.startswith("passwd_") and first != second
+    assert files._stem("", "orbitcast_forecast").startswith("orbitcast_forecast_")
+
+
+def test_save_outputs_writes_geojson_and_png():
+    collection = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"role": "aoi"},
+         "geometry": {"type": "Polygon", "coordinates": [[[-0.5, 39.3], [-0.3, 39.3], [-0.3, 39.5], [-0.5, 39.5],
+                                                          [-0.5, 39.3]]]}},
+        {"type": "Feature", "properties": {"role": "tasked_image", "confidence": "planned", "fill": "#0072B2",
+                                           "stroke": "#0072B2", "fill-opacity": 0.25},
+         "geometry": {"type": "Polygon", "coordinates": [[[-2, 37], [1, 37], [2, 42], [-1, 42], [-2, 37]]]}}]}
+    saved = files.save_outputs(collection, "", "unit", "unit test")
+    assert [entry["mime_type"] for entry in saved] == ["application/geo+json", "image/png"]
+    png = Path(saved[1]["path"])
+    assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and png.parent == files.OUTPUT_DIR
