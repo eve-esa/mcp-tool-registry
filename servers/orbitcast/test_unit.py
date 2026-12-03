@@ -5,7 +5,8 @@ No network: no CelesTrak, ESA or Open-Meteo call. The live end-to-end checks are
 
     Inputs       AOI parsing (bbox, point, place name) and the time window (past dates, end before start)
     Satellites   a satellite defined in a call is visible only inside that call, also across threads;
-                 invalid definitions are rejected
+                 invalid definitions are rejected; {"name": ...} alone names a catalogue satellite
+    Revisits     reference time required; repeat-cycle dates the orbit does not confirm are flagged
     Merge        planned / dropped / extra data takes; Sentinel-2 gets no mode
     Fallback     without orbit data, forecast lists ESA's planned Sentinel-1/2 images and warns
     Output       compact sources, safe and unique file names, the PNG preview
@@ -95,9 +96,29 @@ def test_invalid_definitions_are_rejected(spec, message):
         pass
 
 
+def test_name_only_object_is_the_catalogue_satellite():
+    with catalog.call_satellites([{"name": "landsat 9", "norad_id": 0, "tle_line1": "", "swath_km": 0.0,
+                                   "near_km": None, "optical": True}]) as names:
+        assert names == ["LANDSAT 9"]
+
+
 def test_unknown_name_is_rejected():
     with pytest.raises(ValueError, match="Unknown satellites"), catalog.call_satellites(["SAT-NOPE"]):
         pass
+
+
+# ---------- Revisits ----------
+def test_revisit_needs_a_reference_time():
+    with pytest.raises(ValueError, match="reference_time_utc is required"):
+        forecast.revisits("LANDSAT 9", "", "-0.55,39.25,-0.25,39.55")
+
+
+def test_revisit_flags_dates_the_orbit_does_not_confirm(monkeypatch):
+    monkeypatch.setattr(forecast, "predict_geometric", lambda *args, **kwargs: ([], {}, []))
+    ref = forecast._iso(dt.datetime.now(UTC) - dt.timedelta(days=1))
+    result = forecast.revisits("LANDSAT 9", ref, "-0.55,39.25,-0.25,39.55", count=2)
+    assert [r["confidence"] for r in result["revisits"]] == ["no_pass_found", "no_pass_found"]
+    assert "Do not report those dates" in result["warnings"][0]
 
 
 # ---------- Merge of orbit passes and ESA data takes ----------

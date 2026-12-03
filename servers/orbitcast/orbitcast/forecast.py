@@ -55,8 +55,10 @@ def window(start: str, end: str, default_days: float, days: float = 0) -> tuple[
     e = parse_time(end, s + dt.timedelta(days=days if days and days > 0 else default_days))
     today = f"Today is {now:%Y-%m-%d} (UTC)."
     if s < now - dt.timedelta(days=1):
-        raise ValueError(f"start {_iso(s)} is in the past. {today} OrbitCast forecasts future acquisitions: leave "
-                         "start empty for 'now' and use days=N for 'the next N days'.")
+        raise ValueError(f"start {_iso(s)} is in the past. {today} OrbitCast only forecasts: it cannot tell what "
+                         "was already imaged. If the user asked about the past, say so and point to the archives "
+                         "(Sentinel: https://browser.dataspace.copernicus.eu, Landsat: https://earthexplorer.usgs.gov); "
+                         "do not answer with a future window instead. For the future, leave start empty and use days=N.")
     if e <= s:
         raise ValueError(f"end {_iso(e)} is not after start {_iso(s)}. {today} Leave end empty and use days=N.")
     return s, e
@@ -343,12 +345,16 @@ def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) 
         raise ValueError(f"Unknown satellite '{satellite}'. Use one of {sorted(ACTIVE)}.")
     repeat = SENSORS[ACTIVE[name]]["repeat_days"]
     if not repeat:
-        raise ValueError(f"The repeat cycle of {name} is unknown.")
+        raise ValueError(f"The repeat cycle of {name} is unknown. Give repeat_days only if you know the orbit's "
+                         "exact repeat cycle; otherwise use predict_passes to list its next passes.")
+    if not reference_time_utc:
+        raise ValueError("reference_time_utc is required: the sensing time of the reference scene, e.g. a time_utc "
+                         "from forecast_observations or predict_passes.")
     g, ref = parse_aoi(aoi), parse_time(reference_time_utc)
     rep = dt.timedelta(days=repeat)
     now = dt.datetime.now(UTC)
     k = max(1, int((now - ref) / rep) + 1)
-    out = []
+    out, missed = [], 0
     for i in range(k, k + max(1, min(count, 10))):
         t = ref + i * rep
         item = {"time_utc": _iso(t), "cycles_after_reference": i, "confidence": "repeat_cycle"}
@@ -358,5 +364,12 @@ def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) 
             if ps:
                 item.update(time_utc=ps[0]["time_utc"], coverage_pct=ps[0]["coverage_pct"], confidence="geometric",
                             expected_available_utc=ps[0]["expected_available_utc"])
+            else:  # the orbit does not pass here then: the cycle or the reference time is wrong
+                item["confidence"], missed = "no_pass_found", missed + 1
         out.append(item)
-    return {"satellite": name, "reference_time_utc": _iso(ref), "repeat_days": rep.days, "revisits": out}
+    result = {"satellite": name, "reference_time_utc": _iso(ref), "repeat_days": repeat, "revisits": out}
+    if missed:
+        result["warnings"] = [f"Orbit prediction finds no pass of {name} over the area within 20 min of {missed} of "
+                              f"these dates: the repeat cycle ({repeat} d) or the reference time does not match "
+                              "this orbit. Do not report those dates as revisits; use predict_passes instead."]
+    return result

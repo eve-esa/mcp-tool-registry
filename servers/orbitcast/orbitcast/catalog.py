@@ -110,6 +110,8 @@ def available_utc(mission: str, acquired: dt.datetime) -> dt.datetime:
 ESA_FALLBACK: dict[str, str] = {"SENTINEL-1C": "S1", "SENTINEL-1D": "S1", "SENTINEL-2A": "S2", "SENTINEL-2B": "S2",
                                 "SENTINEL-2C": "S2"}
 OTHER_BUILTIN: dict[str, str] = {"LANDSAT 8": "LANDSAT", "LANDSAT 9": "LANDSAT"}
+# Fields that define a satellite's orbit or swath: an object with none of them only names a satellite.
+DEFINITION_FIELDS = ("norad_id", "tle_line1", "tle_line2", "swath_km", "near_km", "far_km")
 RESERVED_MISSIONS: set[str] = {"S1", "S2", "LANDSAT"}  # a satellite defined in a call cannot use these
 
 # Satellite name -> mission. Mutated in place by refresh_catalog(), so every function sees the current catalogue.
@@ -241,7 +243,7 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
         raise ValueError("A satellite object needs a name, e.g. {'name': 'SENTINEL-3A', 'norad_id': 41335, "
                          "'swath_km': 1270}.")
     if name in ACTIVE:
-        raise ValueError(f"{name} is already in the catalogue: pass its name as a string, not an object.")
+        raise ValueError(f"{name} is already in the catalogue and cannot be redefined: pass only its name.")
 
     # Swath edges in km from the ground track (positive = right of the flight direction).
     near_km, far_km, swath_km = spec.get("near_km"), spec.get("far_km"), spec.get("swath_km") or 0
@@ -298,6 +300,8 @@ def call_satellites(entries: list[str | dict[str, Any]] | None) -> Iterator[list
     layer: dict[str, dict[str, Any]] = {"ACTIVE": {}, "SENSORS": {}, "LATENCY_H": {}, "TLES": {}}
     names = []
     for entry in entries:
+        if isinstance(entry, dict) and not any(entry.get(field) for field in DEFINITION_FIELDS):
+            entry = str(entry.get("name") or "")  # {"name": "SENTINEL-1C"} alone: the catalogue satellite
         if isinstance(entry, str):
             names.append(entry.upper().strip())
             continue

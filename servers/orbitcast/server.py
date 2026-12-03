@@ -105,7 +105,7 @@ class SatelliteSpec(BaseModel):
     far_km: float | None = Field(None, description="far edge, km right of track")
     optical: bool = Field(True, description="false for radar")
     descending_only: bool = False
-    repeat_days: float = Field(0.0, description="repeat cycle, needed by next_revisit_after")
+    repeat_days: float = Field(0.0, description="exact orbit repeat cycle (next_revisit_after); 0 if unknown")
     latency_h: float = Field(24.0, description="hours to download")
 
 
@@ -172,8 +172,9 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", days: int = 
 def observed_areas(region: str = "", start: str = "", days: float = 1.0, missions: list[str] | None = None,
                    satellites: list[str | SatelliteSpec] | None = None, filename: str = "") -> str:
     """
-    Which areas will be imaged in a time window: the reverse of forecast_observations, for questions like 'what
-    will Sentinel-1 image over Spain tomorrow?' or 'how much of my region gets an image this week?'.
+    Which areas will be imaged in a future time window: the reverse of forecast_observations, for questions like
+    'what will Sentinel-1 image over Spain tomorrow?' or 'how much of my region gets an image this week?'. Not
+    for the past: OrbitCast cannot tell what was already imaged.
 
     Footprints come from ESA's plans for Sentinel-1/2 ('planned', all modes) and from orbit prediction beyond a
     plan and for other satellites ('geometric': where the satellite CAN image). They are saved as a GeoJSON file
@@ -240,8 +241,9 @@ def next_revisit_after(satellite: str | SatelliteSpec, reference_time_utc: str, 
     with orbit prediction when it is within 30 days.
 
     Args:
-        satellite: platform of the reference scene, e.g. "SENTINEL-1C", or a satellite object with repeat_days.
-        reference_time_utc: sensing time of the reference scene, ISO-8601 UTC.
+        satellite: platform of the reference scene, e.g. "SENTINEL-1C", or a satellite object with its known
+            repeat_days.
+        reference_time_utc: sensing time of the reference scene, ISO-8601 UTC (required).
         aoi: 'west,south,east,north' in degrees, a GeoJSON polygon, or a point 'lon,lat'.
         count: how many revisits to return (default 3, max 10).
     """
