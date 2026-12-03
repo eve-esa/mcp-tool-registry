@@ -1,23 +1,19 @@
 """
-Footprints of the forecast images as GeoJSON files. Geometry goes to files, never to the model: the tools return
-only the file path and a short summary.
+Footprints of the forecast images as GeoJSON files (plus a PNG preview, see files.py). Geometry goes to files, never
+to the model: the tools return only the file paths and a short summary.
 
     forecast_with_footprints  attaches a polygon to each forecast pass: ESA's data-take polygon if one matches,
                               else the predicted swath
     forecast_geojson          AOI outline + footprints clipped around the AOI (region_box), styled by confidence
                               with simplestyle properties, so geojson.io, GitHub and QGIS show the colours
-    save_geojson              writes to OUTPUT_DIR with a sanitised file name
     export_forecast           backend of export_forecast_geojson
 
-feature, polygons_only and save_geojson are also used by coverage.py.
+feature and polygons_only are also used by coverage.py.
 """
 
 import contextlib
 import datetime as dt
-import json
 import math
-import re
-from pathlib import Path
 from typing import Any
 
 import shapely
@@ -26,7 +22,8 @@ from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 
 from .catalog import mission_satellites
-from .config import CONF_COLORS, OUTPUT_DIR
+from .config import CONF_COLORS
+from .files import save_outputs
 from .forecast import forecast
 from .geo import UTC, _iso, parse_aoi, parse_time
 from .orbits import predict_geometric
@@ -202,47 +199,29 @@ def forecast_geojson(aoi: str, start: str = "", end: str = "", missions: list[st
     return {"type": "FeatureCollection", "name": "orbitcast_forecast", "orbitcast": metadata, "features": features}
 
 
-def save_geojson(geojson: dict[str, Any], filename: str, prefix: str) -> Path:
-    """
-    Write a GeoJSON dict to OUTPUT_DIR and return the absolute path.
-
-    Args:
-        geojson: the FeatureCollection to write.
-        filename: file name; only its base name is kept and unsafe characters become "_", so the file cannot
-            land outside OUTPUT_DIR.
-        prefix: used for the default name `<prefix>_<UTC timestamp>.geojson` when `filename` is empty.
-    """
-    if filename:
-        name = re.sub(r"[^\w.-]", "_", Path(filename).name)
-    else:
-        name = f"{prefix}_{dt.datetime.now(UTC):%Y%m%dT%H%M%S}.geojson"
-    if not name.endswith(".geojson"):
-        name += ".geojson"
-    path = (OUTPUT_DIR / name).resolve()
-    path.write_text(json.dumps(geojson))
-    return path
-
-
 def export_forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
                     max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, filename: str = "",
                     days: float = 0) -> dict[str, Any]:
     """
-    Write the forecast footprints to a GeoJSON file (export_forecast_geojson tool).
+    Write the forecast footprints to a GeoJSON file and a PNG preview (export_forecast_geojson tool).
 
-    Returns only what the agent needs: the file path, the number of images, a one-line summary per image and
+    Returns only what the agent needs: the files, the number of images, a one-line summary per image and
     how to read the colours.
 
     Args:
         aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days: as in forecast().
-        filename: GeoJSON file name; default a timestamped name.
+        filename: optional file name; a unique suffix is always added.
     """
 
     geojson = forecast_geojson(aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days)
-    path = save_geojson(geojson, filename, "orbitcast_forecast")
     images = [feat["properties"] for feat in geojson["features"] if feat["properties"]["role"] == "tasked_image"]
+    window_start, window_end = (value[:16].replace("T", " ") for value in geojson["orbitcast"]["window_utc"])
+    files = save_outputs(geojson, filename, "orbitcast_forecast",
+                         f"OrbitCast forecast {window_start} to {window_end} UTC: {len(images)} images")
 
-    return {"path": str(path), "images": len(images),
+    return {"files": files, "images": len(images),
             "passes": [{key: image.get(key) for key in ("pass_id", "time_utc", "expected_available_utc", "satellite",
                                                          "confidence")} for image in images],
-            "how_to_view": "Open in QGIS, geojson.io or GitHub. Colours: blue planned, green likely usable, orange "
-                           "not confirmed, grey cloudy; black = area of interest."}
+            "how_to_view": "The PNG is a preview. Open the GeoJSON in QGIS, geojson.io or GitHub. Colours: blue "
+                           "planned, green likely usable, orange not confirmed, grey cloudy; black = area of "
+                           "interest."}

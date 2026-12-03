@@ -2,7 +2,7 @@
 The reverse query (observed_areas tool): instead of "when is my area imaged?", "what will be imaged in this window?".
 
 Footprints come from ESA's plans (Sentinel-1/2, all modes) up to each plan horizon, and from orbit prediction
-beyond it and for the other satellites. They are written to a GeoJSON file; the model gets per-satellite counts and,
+beyond it and for the other satellites. They are written to a GeoJSON file and a PNG preview; the model gets per-satellite counts and,
 if a region is given, the % of it covered per mission and per day (overlaps counted once). Windows are limited to
 10 days with a region and 3 days for the whole world (MAX_COVERAGE_DAYS).
 """
@@ -14,9 +14,10 @@ from shapely.ops import unary_union
 
 from .catalog import ACTIVE, SENSORS, available_utc, mission_satellites
 from .config import CONF_COLORS, MAX_COVERAGE_DAYS, MAX_REGION_KM2
+from .files import save_outputs
 from .forecast import window
 from .geo import UTC, _iso, area_km2, parse_aoi, parse_time
-from .geojson import feature, polygons_only, save_geojson
+from .geojson import feature, polygons_only
 from .orbits import ground_strips
 from .plans import planned_takes
 
@@ -27,15 +28,15 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
     Footprints imaged in a window (observed_areas tool): ESA plans up to each horizon, orbit prediction beyond
     and for other satellites.
 
-    Writes a GeoJSON file; with a region, also returns % covered per mission and per day.
+    Writes a GeoJSON file and a PNG preview; with a region, also returns % covered per mission and per day.
 
     Args:
         region: area to summarise (bbox, point or GeoJSON); empty = whole world.
         start: window start (ISO UTC); empty = now.
         days: window length (max 10 with a region, 3 without).
-        missions: mission codes; default S1 and S2.
+        missions: mission codes; default S1, S2 and LANDSAT.
         satellite_names: specific satellites, instead of `missions`.
-        filename: GeoJSON file name; default a timestamped name.
+        filename: optional file name; a unique suffix is always added.
     """
     # --- Inputs: region (None = whole world), time window, satellites ---
     region_geom = parse_aoi(region, max_km2=MAX_REGION_KM2) if region else None
@@ -100,7 +101,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
                   if geom is not None]
     footprints.sort(key=lambda footprint: footprint[1]["start_utc"])
 
-    # --- 3. GeoJSON file: region outline + one coloured feature per footprint ---
+    # --- 3. GeoJSON file and PNG preview: region outline + one coloured feature per footprint ---
     decimals = 5 if region_geom is not None else 4  # fewer decimals for world-wide files (smaller)
     geojson_features = []
     if region_geom is not None:
@@ -118,9 +119,11 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         geojson_features.append(feature(geom, feature_props, decimals))
     metadata = {"window_utc": [_iso(window_start), _iso(window_end)], "generated_utc": _iso(dt.datetime.now(UTC)),
                 "plan_horizon_utc": plan_horizons, "plan_files": plan_files, "warnings": warnings}
-    geojson_path = save_geojson({"type": "FeatureCollection", "name": "orbitcast_observed_areas",
-                                 "orbitcast": metadata, "features": geojson_features},
-                                filename, "orbitcast_observed_areas")
+    files = save_outputs({"type": "FeatureCollection", "name": "orbitcast_observed_areas",
+                          "orbitcast": metadata, "features": geojson_features},
+                         filename, "orbitcast_observed_areas",
+                         f"OrbitCast observed areas {_iso(window_start)[:16].replace('T', ' ')} to "
+                         f"{_iso(window_end)[:16].replace('T', ' ')} UTC: {len(footprints)} footprints")
 
     # --- 4. Summary for the model: counts and first/last time per satellite ---
     by_satellite = {}
@@ -131,7 +134,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         sat_summary["footprints"] += 1
         sat_summary[props["confidence"]] += 1
         sat_summary["last_utc"] = props["start_utc"]  # footprints are sorted, so the last one wins
-    result = {"window": [_iso(window_start), _iso(window_end)], "path": str(geojson_path),
+    result = {"window": [_iso(window_start), _iso(window_end)], "files": files,
               "footprints": len(footprints), "by_satellite": by_satellite, "plan_horizon_utc": plan_horizons,
               "warnings": warnings}
 
@@ -158,6 +161,6 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
                 if not planned_union.is_empty else 0.0,
                 "by_day_pct": coverage_by_day}
         result["coverage"] = coverage
-    result["how_to_view"] = ("Open the file in QGIS, geojson.io or GitHub. Blue = in ESA plan, orange = orbit "
-                             "prediction (not confirmed); black = region.")
+    result["how_to_view"] = ("The PNG is a preview. Open the GeoJSON in QGIS, geojson.io or GitHub. Blue = in ESA "
+                             "plan, orange = orbit prediction (not confirmed); black = region.")
     return result

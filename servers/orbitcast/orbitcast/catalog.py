@@ -5,18 +5,16 @@ is built in. The result lives in ACTIVE (name -> mission), SENSORS and
 LATENCY_H, which are changed in place so every module sees the current catalogue.
 
     refresh_catalog     rebuild ACTIVE: Sentinels with a plan ending less than 14 days ago (built-in list if ESA is
-                        down), plus Landsat and user satellites, filtered by ORBITCAST_SATELLITES
+                        down), plus Landsat, filtered by ORBITCAST_SATELLITES
     mission_satellites  check mission codes ('S1', 'S2', ...) and return the satellite names of those missions
-    source_of           where a satellite comes from (ESA plans, built-in, fallback or user), for list_eo_satellites
+    source_of           where a satellite comes from (ESA plans, built-in or fallback), for list_eo_satellites
     available_utc       expected download time: acquisition + the mission's latency (24 h by default)
 """
 
 import datetime as dt
-import json
 import os
 from typing import Any
 
-from .config import CACHE
 from .geo import UTC, _ground_offset_km, _iso
 
 # Swath = signed cross-track offsets in km (positive = right of flight direction).
@@ -59,37 +57,9 @@ def available_utc(mission: str, acquired: dt.datetime) -> dt.datetime:
 ESA_FALLBACK: dict[str, str] = {"SENTINEL-1C": "S1", "SENTINEL-1D": "S1", "SENTINEL-2A": "S2", "SENTINEL-2B": "S2",
                                 "SENTINEL-2C": "S2"}
 OTHER_BUILTIN: dict[str, str] = {"LANDSAT 8": "LANDSAT", "LANDSAT 9": "LANDSAT"}
-RESERVED_MISSIONS: set[str] = {"S1", "S2", "LANDSAT"}
-CUSTOM_FILE = CACHE / "custom_satellites.json"
-
-
-def _register_custom(record: dict[str, Any]) -> None:
-    """
-    Add a user satellite's sensor model and latency to SENSORS and LATENCY_H.
-
-    Args:
-        record: the satellite's saved record (mission, swath edges, optical, latency...).
-    """
-    mission_name: str = record["mission"]
-    SENSORS[mission_name] = {"sensor": record.get("sensor") or "user-defined", "near_km": record["near_km"],
-                             "far_km": record["far_km"], "repeat_days": record.get("repeat_days") or 0,
-                             "optical": record["optical"], "descending_only": record["descending_only"]}
-    LATENCY_H[mission_name] = record.get("latency_h", 24.0)
-
-
-# User-added satellites: satellite name -> saved record ({} if the file is missing or unreadable).
-try:
-    CUSTOM: dict[str, dict[str, Any]] = json.loads(CUSTOM_FILE.read_text())
-except (OSError, ValueError):
-    CUSTOM = {}
-
-for _custom_record in CUSTOM.values():
-    _register_custom(_custom_record)
-
 
 # Satellite name -> mission. Mutated in place by refresh_catalog(), so every function sees the current catalogue.
-ACTIVE: dict[str, str] = {**ESA_FALLBACK, **OTHER_BUILTIN,
-                          **{sat_name: record["mission"] for sat_name, record in CUSTOM.items()}}
+ACTIVE: dict[str, str] = {**ESA_FALLBACK, **OTHER_BUILTIN}
 CATALOG_INFO: dict[str, Any] = {"esa_source": "built-in fallback (not refreshed yet)",
                                 "esa_satellites": sorted(ESA_FALLBACK)}
 
@@ -97,7 +67,7 @@ CATALOG_INFO: dict[str, Any] = {"esa_source": "built-in fallback (not refreshed 
 # ---------- Rebuild catalogue with updated one ----------
 def refresh_catalog(max_age_days: float = 14) -> dict[str, str]:
     """
-    Rebuild ACTIVE: Sentinels with a recent ESA plan, plus Landsat and user satellites.
+    Rebuild ACTIVE: Sentinels with a recent ESA plan, plus Landsat.
 
     Falls back to ESA_FALLBACK per mission if ESA is unreachable. Returns a copy of ACTIVE.
 
@@ -124,8 +94,7 @@ def refresh_catalog(max_age_days: float = 14) -> dict[str, str]:
                                    if fallback_mission == mission})
             esa_status[mission] = f"built-in fallback (ESA unreachable: {type(ex).__name__})"
 
-    new_catalogue: dict[str, str] = {**esa_satellites, **OTHER_BUILTIN,
-                                     **{sat_name: record["mission"] for sat_name, record in CUSTOM.items()}}
+    new_catalogue: dict[str, str] = {**esa_satellites, **OTHER_BUILTIN}
 
     # Limit the satellites to the ones defined by ORBITCAST_SATELLITES
     allowed_names = [sat_name.strip().upper() for sat_name in os.getenv("ORBITCAST_SATELLITES", "").split(",")
@@ -140,7 +109,7 @@ def refresh_catalog(max_age_days: float = 14) -> dict[str, str]:
     return dict(ACTIVE)
 
 
-# ---------- Using and extending the catalogue ----------
+# ---------- Using the catalogue ----------
 def mission_satellites(missions: list[str] | None = None,
                        default: tuple[str, ...] = ("S1", "S2", "LANDSAT")) -> tuple[list[str], list[str]]:
     """
@@ -161,13 +130,11 @@ def mission_satellites(missions: list[str] | None = None,
 
 def source_of(name: str) -> str:
     """
-    Where a satellite comes from: ESA plans, built-in, fallback, or user.
+    Where a satellite comes from: ESA plans, built-in, or fallback.
 
     Args:
         name: satellite name, e.g. 'SENTINEL-2B'.
     """
-    if name in CUSTOM:
-        return "user"
     if name in OTHER_BUILTIN:
         return "built-in (no ESA plan)"
     mission = ACTIVE.get(name)

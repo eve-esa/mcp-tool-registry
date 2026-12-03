@@ -6,14 +6,15 @@ the MCP protocol (in-memory client, no port) against the live data sources (Cele
 Open-Meteo), so a pass means the whole chain works: tool registration, catalogue, orbit prediction,
 ESA plans, clouds and file output.
 
-What is checked (12 checks):
+What is checked (14 checks):
     Tools        all tools in server.TOOLS are exposed over MCP
     Catalogue    Sentinels are discovered from ESA's plan pages
     Forecast     a 7-day forecast for Valencia has a timeline, every image has a download time, labels are the
                  known ones, and SAR passes never get a cloud value
     Errors       bad input (place name, past date, unknown mission) returns an actionable error, not a crash
-    GeoJSON      an exported file stays inside the output folder even with a '../' file name
-    Coverage     observed_areas returns coverage per mission for a region (Iberian Peninsula, 1 day)
+    Files        export_forecast_geojson lists a GeoJSON and a PNG under "files", both inside the output folder
+                 even with a '../' file name
+    Coverage     observed_areas returns coverage per mission for a region (Iberian Peninsula, 1 day) and its files
 
 Takes about a minute the first time (plan downloads), a few seconds after that. Output files go to a temp dir.
 Exit code 0 = all checks passed, 1 = at least one failed.
@@ -33,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 os.environ.setdefault("ORBITCAST_OUTPUT", tempfile.mkdtemp(prefix="orbitcast_test_"))  # test files go to a temp dir
 sys.path.insert(0, str(HERE))  # so "import server" works from any folder
 
-from mcp.shared.memory import create_connected_server_and_client_session  # noqa: E402
+from fastmcp import Client  # noqa: E402
 from orbitcast.config import OUTPUT_DIR  # noqa: E402
 
 import server  # noqa: E402
@@ -50,15 +51,21 @@ def check(name, cond, detail=""):
 
 
 async def main():
+    def files_ok(result, *mime_types):
+        """True if result["files"] has these MIME types, each an existing file directly in OUTPUT_DIR."""
+        files = result.get("files") or []
+        return ([f["mime_type"] for f in files] == list(mime_types)
+                and all(Path(f["path"]).is_file() and Path(f["path"]).parent == OUTPUT_DIR for f in files))
+
     # MCP client connected to the server in memory (no network port).
-    async with create_connected_server_and_client_session(server.mcp._mcp_server) as client:
+    async with Client(server.mcp) as client:
         async def call(tool, **args):
             """Call a tool and return its JSON result as a dict (errors come back as {"error": ...})."""
             r = await client.call_tool(tool, args)
             return json.loads(r.content[0].text)
 
         # Tool list matches server.TOOLS
-        tools = {t.name for t in (await client.list_tools()).tools}
+        tools = {t.name for t in await client.list_tools()}
         check("all tools exposed", tools == {f.__name__ for f in server.TOOLS}, sorted(tools))
 
         # List satellites catalogue: Sentinels discovered from ESA
@@ -87,14 +94,18 @@ async def main():
         err = await call("forecast_observations", aoi=VALENCIA, missions=["NOPE"])
         check("unknown mission -> lists available ones", "Available" in err.get("error", ""))
 
-        # A file name with "../" must not escape the output folder
+        # Export: a GeoJSON and a PNG; a file name with "../" must not escape the output folder
         ex = await call("export_forecast_geojson", aoi=VALENCIA, days=5, filename="../escape")
-        check("GeoJSON export stays in the output folder",
-              Path(ex.get("path", "/")).parent == OUTPUT_DIR.resolve(), ex.get("path"))
+        check("export lists a GeoJSON and a PNG", files_ok(ex, "application/geo+json", "image/png"),
+              ex.get("files") or ex.get("error"))
+        check("export files stay in the output folder", all(Path(f["path"]).parent == OUTPUT_DIR
+                                                            for f in ex.get("files") or [{"path": "/"}]))
 
-        # Reverse query: coverage of a region
+        # Reverse query: coverage of a region, with its files
         oa = await call("observed_areas", region="-9.5,36.0,3.4,43.8", days=1)
         check("observed_areas gives coverage per mission", bool(oa.get("coverage")), oa.get("error", ""))
+        check("observed_areas lists a GeoJSON and a PNG", files_ok(oa, "application/geo+json", "image/png"),
+              oa.get("files"))
 
     print(f"\n{'ALL PASSED' if not FAILED else f'{len(FAILED)} FAILED: {FAILED}'}")
     return 1 if FAILED else 0

@@ -1,7 +1,7 @@
 # OrbitCast MCP Server
 
 OrbitCast predicts **future** Earth-observation images. For an area and time window, it says when Sentinel-1,
-Sentinel-2, Landsat 8/9 (or any satellite you add) will image it, whether ESA's published plan confirms the image,
+Sentinel-2 or Landsat 8/9 will image it, whether ESA's published plan confirms the image,
 whether an optical image is likely to be cloud-free, and when the product can be downloaded. The other EO servers
 (`cdse`, `effis`, ...) search images that already exist; OrbitCast answers *when will the image exist?*
 
@@ -25,17 +25,36 @@ whether an optical image is likely to be cloud-free, and when the product can be
 | Tool | Returns |
 |---|---|
 | `forecast_observations` | **Main tool.** Timeline of upcoming images, with confidence, cloud forecast and download time |
-| `observed_areas` | Which areas will be imaged in a window (GeoJSON file + % of a region covered per mission and day) |
+| `observed_areas` | Which areas will be imaged in a window (GeoJSON + PNG preview, % of a region covered per mission and day) |
 | `predict_passes` | Orbit geometry only: when satellites fly over the area |
 | `get_acquisition_plan` | ESA's scheduled data takes over the area (Sentinel-1 mode, polarisation) |
 | `next_revisit_after` | Next acquisitions with the same geometry as a reference one |
-| `export_forecast_geojson` | Footprints of the upcoming images as a styled GeoJSON file |
+| `export_forecast_geojson` | Footprints of the upcoming images as a styled GeoJSON file + PNG preview |
 | `sync_acquisition_plans` | Downloads ESA's plans in advance and reports how far ahead each one goes |
 | `list_eo_satellites` | View the satellite catalogue |
 
 **Inputs:** `aoi` is `min_lon,min_lat,max_lon,max_lat`, a `lon,lat` point (10 km box) or a GeoJSON geometry. The
 window is `start`/`end` (ISO UTC) or `days=N`. Past dates are rejected. Errors come back as `{"error": "..."}` so
 the agent can correct its call.
+
+## Output files
+
+`observed_areas` and `export_forecast_geojson` write a GeoJSON file and a PNG preview map under `ORBITCAST_OUTPUT`.
+When that variable is unset, they use a folder named `orbitcast_outputs` in the system temp directory. Every file
+name gets a unique suffix, so concurrent calls never share a file. The result lists both files under `files`:
+
+```json
+"files": [
+  {"name": "orbitcast_forecast_3f9c1a2b7d4e.geojson", "path": "/tmp/orbitcast_outputs/orbitcast_forecast_3f9c1a2b7d4e.geojson",
+   "mime_type": "application/geo+json", "bytes": 18234},
+  {"name": "orbitcast_forecast_3f9c1a2b7d4e.png", "path": "/tmp/orbitcast_outputs/orbitcast_forecast_3f9c1a2b7d4e.png",
+   "mime_type": "image/png", "bytes": 61022}
+]
+```
+
+The image starts the server through `eve_mcp_runtime`. That launcher reads those paths, attaches the files, and
+replaces each absolute path with the file name. The PNG becomes an image block, the GeoJSON an embedded resource.
+`python server.py` without the launcher returns the paths and does not attach the bytes.
 
 ## Example
 
@@ -72,7 +91,7 @@ Shortened response (illustrative values):
 | Confidence | Meaning |
 |---|---|
 | `planned` | ESA's plan has a data take over the area at that time (Sentinel-1/2) |
-| `geometric` | The satellite can image the area, but there is no plan to confirm it: beyond ESA's plan horizon, or Landsat / added satellites |
+| `geometric` | The satellite can image the area, but there is no plan to confirm it: beyond ESA's plan horizon, or Landsat |
 | `likely_usable` | Optical pass with forecast cloud ≤ `max_cloud_pct` (default 30 %) |
 | `cloudy` | Optical pass with forecast cloud > `max_cloud_pct` |
 
@@ -103,17 +122,18 @@ Without `--transport stdio`, the server serves streamable HTTP on `http://localh
 
 | Variable | Default | Effect |
 |---|---|---|
-| `ORBITCAST_CACHE` | `~/.cache/orbitcast` | Cache for TLEs, ESA plans and added satellites |
-| `ORBITCAST_OUTPUT` | `./orbitcast_outputs` | Folder for GeoJSON files |
+| `ORBITCAST_CACHE` | `~/.cache/orbitcast` | Cache for TLEs and ESA plans |
+| `ORBITCAST_OUTPUT` | `<temp dir>/orbitcast_outputs` | Folder for the GeoJSON and PNG files; keep it outside the server folder |
 | `ORBITCAST_LATENCY_H` | 24 h per mission | Download delay, e.g. `S1=12,S2=24,LANDSAT=24` |
 | `ORBITCAST_SATELLITES` | all | Restrict the catalogue, e.g. `SENTINEL-1C,SENTINEL-2B` |
 
-Both folders fall back to the system temp dir if the default is not writable.
+The cache falls back to the system temp dir if the default is not writable.
 
 ## Limitations
 
 - ESA's plans reach a few days to ~2 weeks ahead; beyond that, results are `geometric` (possible, not confirmed).
-- Landsat and added satellites have no published plan, so they are never `planned`.
+- Landsat has no published plan, so it is never `planned`.
+- The PNG preview has no basemap: footprints and the area of interest on a lon/lat grid. Use the GeoJSON for a map.
 - Cloud forecasts are only reliable a few days ahead (Open-Meteo goes up to 16 days).
 - Swaths are modelled per sensor (S1 IW 343–617 km right of track, S2 ±145 km, Landsat ±92.5 km). Real footprints
   can differ by a few km.

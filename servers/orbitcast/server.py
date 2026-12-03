@@ -16,33 +16,38 @@ Tools:
     predict_passes           orbit geometry only
     get_acquisition_plan     ESA's scheduled data takes
     next_revisit_after       same-geometry revisits of a reference scene
-    export_forecast_geojson  footprints of the upcoming images as a GeoJSON file
+    export_forecast_geojson  footprints of the upcoming images as a GeoJSON file and a PNG preview
     sync_acquisition_plans   pre-download ESA's plans, report plan horizons
     list_eo_satellites       the satellite catalogue
 
 Data (open, no credentials): CelesTrak GP (TLE), sentinels.copernicus.eu acquisition plans, Open-Meteo.
 
+observed_areas and export_forecast_geojson write a GeoJSON file and a PNG preview outside this folder and list
+their absolute paths under "files" in the JSON. The launcher (shared/eve_mcp_runtime) attaches those files.
+python server.py returns the paths and sends no bytes.
+
 Usage:
-    python server.py                              # HTTP transport (default, AgentCore), http://localhost:8000/mcp
-    python server.py --transport http --port 8000  # HTTP transport on a chosen port
-    python server.py --transport stdio            # stdio for MCP clients (Claude Desktop, Cursor)
-    python test.py                                # end-to-end checks against the live data sources
+    python -m eve_mcp_runtime server.py            # HTTP, with file attachment (the Docker image runs this)
+    python server.py                               # HTTP without the launcher, http://localhost:8000/mcp
+    python server.py --transport stdio             # stdio for MCP clients (Claude Desktop, Cursor)
+    python test.py                                 # end-to-end checks against the live data sources
 
 
 Environment (optional):
     ORBITCAST_CACHE        cache folder (default ~/.cache/orbitcast, else the temp dir)
-    ORBITCAST_OUTPUT       GeoJSON output folder (default ./orbitcast_outputs, else the temp dir)
+    ORBITCAST_OUTPUT       GeoJSON/PNG output folder (default <system temp dir>/orbitcast_outputs)
     ORBITCAST_LATENCY_H    download delay per mission, e.g. "S1=12,S2=24" (default 24 h)
     ORBITCAST_SATELLITES   restrict the catalogue, e.g. "SENTINEL-1C,SENTINEL-2B"
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import sys
 
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 from orbitcast import catalog, coverage, forecast, geojson
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -57,7 +62,7 @@ INSTRUCTIONS = (
     "days'; do not guess dates. Open data: CelesTrak, ESA, Open-Meteo."
 )
 
-mcp = FastMCP("OrbitCast", host="0.0.0.0", port=8000, stateless_http=True, instructions=INSTRUCTIONS)
+mcp = FastMCP("OrbitCast", instructions=INSTRUCTIONS)
 
 
 def _run(fn, *args, **kwargs) -> str:
@@ -114,11 +119,10 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
     and from orbit prediction for other satellites and for times beyond a plan ('geometric': where the satellite
     CAN image).
 
-    Saves all footprints as a GeoJSON file and returns the path plus a summary: footprints per satellite and,
-    when a region is given, the % of the region covered per mission and per day. Percentages are of the region
-    polygon: a bbox also contains sea, so say '% of the area' unless a real outline was passed.
-
-    Always give the user the returned file path.
+    Saves all footprints as a GeoJSON file plus a PNG preview map, listed under "files", and returns a summary:
+    footprints per satellite and, when a region is given, the % of the region covered per mission and per day.
+    Percentages are of the region polygon: a bbox also contains sea, so say '% of the area' unless a real outline
+    was passed.
 
     Args:
         region: optional 'west,south,east,north', 'lon,lat' or GeoJSON (up to 25 million km2). Empty = whole
@@ -127,7 +131,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         days: window length, e.g. 1 for 'tomorrow/next 24 h', 7 for 'this week' (max 10 with a region).
         missions: any of "S1", "S2", "LANDSAT". Default ["S1", "S2", "LANDSAT"].
         satellites: optional subset, e.g. ["SENTINEL-1C"]; overrides missions.
-        filename: optional file name in the OrbitCast output folder. Default time-stamped.
+        filename: optional file name; a unique suffix is always added.
     """
     return _run(coverage.observed_areas, region, start, days, missions, satellites, filename)
 
@@ -196,12 +200,14 @@ def export_forecast_geojson(aoi: str, start: str = "", end: str = "", missions: 
                             max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, filename: str = "",
                             days: int = 0) -> str:
     """
-    Save the footprints of the upcoming (tasked) images over an area as a GeoJSON file, for maps and GIS.
+    Save the footprints of the upcoming (tasked) images over an area as a GeoJSON file, for maps and GIS, plus a
+    PNG preview map.
 
     One feature per image with time, download time, satellite, confidence, cloud, mode and relative orbit. The
     footprint is ESA's data-take polygon when planned, else the orbit-predicted swath.
 
-    Returns the file path and a short summary, not the geometry. Same labels and rules as forecast_observations.
+    Returns the two files under "files" and a short summary, not the geometry. Same labels and rules as
+    forecast_observations.
 
     Args:
         aoi: 'west,south,east,north' in degrees, 'lon,lat', or a GeoJSON polygon.
@@ -211,7 +217,7 @@ def export_forecast_geojson(aoi: str, start: str = "", end: str = "", missions: 
         missions: any of "S1", "S2", "LANDSAT"; default ["S1", "S2", "LANDSAT"].
         max_cloud_pct: cloud threshold for 'likely_usable' on optical passes (default 30).
         min_coverage_pct: ignore passes covering less of the area (default 20).
-        filename: optional file name (saved in the OrbitCast output folder); default is time-stamped.
+        filename: optional file name; a unique suffix is always added.
     """
     return _run(geojson.export_forecast, aoi, start, end, missions, max_cloud_pct, min_coverage_pct, filename, days)
 
@@ -248,19 +254,17 @@ TOOLS = [forecast_observations, observed_areas, predict_passes, get_acquisition_
 
 
 if __name__ == "__main__":
-
-    import argparse
-
     parser = argparse.ArgumentParser(description="OrbitCast MCP server")
-
-    parser.add_argument("--transport", choices=["stdio", "http"], default="http")
-    parser.add_argument("--port", type=int, default=8000)
-
+    parser.add_argument(
+        "--transport",
+        choices=["stdio", "http"],
+        default="http",
+        help="http (default) serves streamable-http on port 8000, as AgentCore needs; stdio for local MCP clients",
+    )
+    parser.add_argument("--port", type=int, default=8000, help="HTTP port (default 8000)")
     args = parser.parse_args()
-
-    mcp.settings.port = args.port
-
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # port=8000 is the AgentCore contract. --port still overrides it.
+        mcp.run(transport="streamable-http", host="0.0.0.0", port=args.port, path="/mcp", stateless_http=True)

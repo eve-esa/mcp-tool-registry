@@ -1,9 +1,11 @@
 """
 Shared settings used by every module: folders, network identity, size/time limits and confidence colours.
 
-    CACHE / OUTPUT_DIR   cache (TLEs, ESA plans, user satellites) and GeoJSON output folders. Set with
-                         ORBITCAST_CACHE / ORBITCAST_OUTPUT; each falls back to the temp dir if not writable
-                         (containers often have a read-only home)
+    CACHE                cache folder (TLEs, ESA plans). ORBITCAST_CACHE overrides it; falls back to the temp dir if
+                         not writable (containers often have a read-only home)
+    OUTPUT_DIR           folder for the GeoJSON and PNG files the tools name in their results. ORBITCAST_OUTPUT
+                         overrides it; default a folder under the system temp dir. It must sit outside the server
+                         folder: the launcher (shared/eve_mcp_runtime) attaches only files outside it
     UA                   User-Agent sent to CelesTrak, ESA and Open-Meteo
     MAX_*                limits that keep requests fast and meaningful (window length, AOI and region size)
     CONF_COLORS          one colour per confidence label, shared by GeoJSON, figures and slides
@@ -42,8 +44,7 @@ def _writable(*candidates: str | Path | None) -> Path:
 
 CACHE = _writable(os.getenv("ORBITCAST_CACHE"), Path.home() / ".cache" / "orbitcast",
                   Path(tempfile.gettempdir()) / "orbitcast")
-OUTPUT_DIR = _writable(os.getenv("ORBITCAST_OUTPUT"), Path("orbitcast_outputs"),
-                       Path(tempfile.gettempdir()) / "orbitcast_outputs")
+OUTPUT_DIR = _writable(os.getenv("ORBITCAST_OUTPUT"), Path(tempfile.gettempdir()) / "orbitcast_outputs").resolve()
 UA = {"User-Agent": "OrbitCast-MCP/0.4 (agentic-eo-hackathon)"}
 
 MAX_HORIZON_DAYS = 30          # forecast window limit (TLE accuracy, ESA plan horizon)

@@ -2,7 +2,7 @@
 Orbits: where each satellite will be and which ground it can image. Results here are 'geometric': the satellite
 can image the area, but no acquisition is confirmed.
 
-    load_tles / fetch_tle_by_norad   orbital elements (TLE) from CelesTrak, cached 6 h in CACHE/tles.json
+    load_tles                        orbital elements (TLE) from CelesTrak, cached 6 h in CACHE/tles.json
                                      (stale copy used if CelesTrak is down)
     satellites                       TLEs -> skyfield EarthSatellite objects for the catalogue
     predict_geometric                overpasses of an AOI: SGP4 positions (60 s screening, 10 s refinement), swath
@@ -23,7 +23,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 from skyfield.api import EarthSatellite, load, wgs84
 
-from .catalog import ACTIVE, CUSTOM, LATENCY_H, SENSORS, available_utc
+from .catalog import ACTIVE, LATENCY_H, SENSORS, available_utc
 from .config import CACHE, MAX_HORIZON_DAYS, UA
 from .geo import (
     UTC,
@@ -64,46 +64,24 @@ def _parse_tle_text(text: str) -> dict[str, tuple[str, str]]:
     return tles
 
 
-def fetch_tle_by_norad(norad_id: int, client: httpx.Client | None = None) -> tuple[str, str, str]:
-    """
-    Download the current TLE of one satellite: (CelesTrak name, line1, line2).
-
-    ValueError if CelesTrak has no TLE for that id.
-
-    Args:
-        norad_id: NORAD catalogue id of the satellite.
-        client: HTTP client to reuse; a new one is created if None.
-    """
-    http = client or httpx.Client(timeout=20, headers=UA)
-    response = http.get(CELESTRAK_GP, params={"CATNR": int(norad_id), "FORMAT": "tle"})
-    response.raise_for_status()
-    found = _parse_tle_text(response.text)
-    if not found:
-        raise ValueError(f"CelesTrak has no current orbit data (TLE) for NORAD id {norad_id}. Check the id at "
-                         "https://celestrak.org/satcat/search.php, or pass tle_line1/tle_line2 yourself.")
-    celestrak_name, (line1, line2) = next(iter(found.items()))
-    return celestrak_name, line1, line2
-
-
 def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
     """
-    TLEs of all Sentinel and Landsat satellites plus user satellites added by NORAD id.
+    TLEs of all Sentinel and Landsat satellites.
 
-    Cached for 6 h in CACHE/tles.json (re-downloaded sooner if the user satellites change); the stale cache is used
-    if CelesTrak is down. Returns ({NAME: (line1, line2)}, provenance). RuntimeError if unreachable and no cache.
+    Cached for 6 h in CACHE/tles.json; the stale cache is used if CelesTrak is down.
+    Returns ({NAME: (line1, line2)}, provenance). RuntimeError if unreachable and no cache.
     """
     CACHE.mkdir(parents=True, exist_ok=True)
     cache_file = CACHE / "tles.json"
-    custom_norad_ids = {sat_name: record["norad_id"] for sat_name, record in CUSTOM.items() if record.get("norad_id")}
-    # The query list is stored with the cache, so adding/removing a user satellite invalidates it.
-    queries = ["NAME=SENTINEL", "NAME=LANDSAT"] + sorted(f"CATNR={norad}" for norad in custom_norad_ids.values())
+    # The query list is stored with the cache, so a cache written for other queries is not reused.
+    queries = ["NAME=SENTINEL", "NAME=LANDSAT"]
     cached = json.loads(cache_file.read_text()) if cache_file.exists() else None
 
     if cached and cached.get("queries") == queries and time.time() - cached["fetched_ts"] < TLE_CACHE_TTL_S:
         return cached["tles"], cached["prov"]
 
     try:  # Download TLEs for the available satellites
-        tles, warnings = {}, []
+        tles = {}
         with httpx.Client(timeout=20, headers=UA) as http:
 
             # Sentinel and Landsat downloads (one request per group, all units)
@@ -112,19 +90,8 @@ def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
                 response.raise_for_status()
                 tles.update(_parse_tle_text(response.text))
 
-            # Custom satellites download (a failure only skips that satellite)
-            for sat_name, norad in custom_norad_ids.items():
-                try:
-                    _, line1, line2 = fetch_tle_by_norad(norad, http)
-                    tles[sat_name] = (line1, line2)
-                except Exception as ex:
-                    warnings.append(f"{sat_name}: {str(ex).splitlines()[0]}")
-
         provenance = {"tle_source": f"{CELESTRAK_GP} ({', '.join(queries)})",
                       "tle_fetched_utc": _iso(dt.datetime.now(UTC))}
-
-        if warnings:
-            provenance["tle_warnings"] = warnings
 
         # Save TLEs
         cache_file.write_text(json.dumps({"fetched_ts": time.time(), "queries": queries, "tles": tles,
@@ -150,8 +117,6 @@ def satellites(names: list[str] | None = None) -> tuple[dict[str, EarthSatellite
         names: only these satellites; default the whole catalogue.
     """
     tles, provenance = load_tles()
-    # Add user satellites given as raw TLE lines (not downloaded).
-    tles = {**tles, **{sat_name: tuple(record["tle"]) for sat_name, record in CUSTOM.items() if record.get("tle")}}
     orbits = {sat_name: EarthSatellite(line1, line2, sat_name, TS)
               for sat_name, (line1, line2) in tles.items() if sat_name in ACTIVE}
     without_orbit = sorted(sat_name for sat_name in ACTIVE if sat_name not in orbits)
