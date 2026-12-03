@@ -115,6 +115,10 @@ async def main():
 
         # Satellite defined in the call (Sentinel-3A), mixed with a catalogue name
         s3 = {"name": "SENTINEL-3A-TEST", "norad_id": 41335, "swath_km": 1270, "descending_only": True}
+        by_name = await call("predict_passes", aoi=VALENCIA, days=2,
+                             satellites=[{"name": "Sentinel 3A", "swath_km": 1270, "descending_only": True}])
+        check("orbit looked up by name", "found by name" in str(by_name.get("defined_satellites")),
+              by_name.get("error") or by_name.get("defined_satellites"))
         fc3 = await call("forecast_observations", aoi=VALENCIA, days=3, satellites=[s3, "SENTINEL-1C"])
         sats3 = {p["satellite"] for p in fc3.get("timeline", [])}
         check("call satellite is forecast with a catalogue one", {"SENTINEL-3A-TEST", "SENTINEL-1C"} <= sats3,
@@ -139,6 +143,15 @@ async def main():
               "SENTINEL-3A-TEST" not in {r["satellite"] for r in cat2["satellites"]})
         err = await call("predict_passes", aoi=VALENCIA, days=1, satellites=["SENTINEL-3A-TEST"])
         check("call satellite name alone -> unknown", "Unknown satellites" in err.get("error", ""))
+
+        # The orbit's source is reported; an unknown NORAD id is not called "unreachable"
+        check("call satellite orbit source reported",
+              any("CelesTrak NORAD 41335" in n.get("orbit", "") and "warning" not in n
+                  for n in fc3.get("defined_satellites", [])), fc3.get("defined_satellites"))
+        ghost = await call("predict_passes", aoi=VALENCIA, days=1,
+                           satellites=[{"name": "GHOST", "norad_id": 99999, "swath_km": 30}])
+        check("unknown NORAD id -> no orbit data", "no current orbit data" in ghost.get("error", ""),
+              ghost.get("error", "")[:80])
 
         # Invalid definitions return an error
         bad = await call("forecast_observations", aoi=VALENCIA, days=1, satellites=[{"name": "X", "norad_id": 41335}])

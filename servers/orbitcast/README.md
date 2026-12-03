@@ -42,14 +42,19 @@ is stored on the server:
 
 ```json
 "missions": ["S1"],
-"satellites": [{"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270, "descending_only": true}]
+"satellites": [{"name": "SENTINEL-3A", "swath_km": 1270, "descending_only": true}]
 ```
 
-The orbit comes from `norad_id` (CelesTrak) or `tle_line1`/`tle_line2`. The swath is `swath_km` (centred on the
-track) or `near_km`/`far_km` (side-looking sensors). Optional: `optical` (default true), `descending_only`,
+The orbit comes from CelesTrak: the name is looked up there (`SAOCOM-1A` finds `SAOCOM 1A`; an unknown or
+ambiguous name returns the close names with their NORAD ids), or from `norad_id`, or from `tle_line1`/`tle_line2`
+given in the call. The swath is `swath_km` (centred on the
+track) or `near_km`/`far_km` (side-looking sensors); for a satellite that tilts to its target (PRISMA, EnMAP,
+very-high-resolution imagers) give the width it can reach, not the instrument swath. Optional: `optical` (default true), `descending_only`,
 `latency_h` (default 24). These satellites have no ESA plan, so their results are `geometric`. They have no repeat
 cycle either: `next_revisit_after` finds their revisits in the orbit, as the next passes of the next 30 days in
-the same direction over the same ground track (within 25 km).
+the same direction over the same ground track (within 25 km). Each result lists under `defined_satellites` where
+each orbit came from (CelesTrak's name and NORAD id, or the TLE epoch), with a warning when the name CelesTrak
+gives for a `norad_id` does not match the one given, so a wrong id is visible.
 
 ## Output files
 

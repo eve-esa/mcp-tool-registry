@@ -17,6 +17,7 @@ import contextlib
 import datetime as dt
 import json
 import os
+import re
 import threading
 import time
 from typing import Any
@@ -28,7 +29,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 from skyfield.api import EarthSatellite, load, wgs84
 
-from .catalog import ACTIVE, LATENCY_H, SENSORS, available_utc, call_tles
+from .catalog import ACTIVE, LATENCY_H, SENSORS, available_utc, call_tles, name_key
 from .config import CACHE, MAX_HORIZON_DAYS, UA
 from .geo import (
     UTC,
@@ -70,6 +71,28 @@ def _parse_tle_text(text: str) -> dict[str, tuple[str, str]]:
 
 
 _NORAD_TLES: dict[int, tuple[float, tuple[str, str, str]]] = {}  # NORAD id -> (fetch time, TLE), in memory
+_NAME_TLES: dict[str, tuple[float, tuple[str, str, str]]] = {}   # name key -> (fetch time, TLE), in memory
+
+
+def _celestrak_gp(params: dict[str, Any], what: str) -> dict[str, tuple[str, str]]:
+    """
+    TLEs CelesTrak returns for one query, {} when it has none (HTTP 404 "No GP data found").
+
+    Args:
+        params: query, e.g. {"CATNR": 44072} or {"NAME": "PRISMA"}.
+        what: what is looked up, for the error message, e.g. 'NORAD id 44072'.
+    """
+    try:
+        # Single lookups can take 30 s when CelesTrak is busy.
+        with httpx.Client(timeout=45, headers=UA) as http:
+            response = http.get(CELESTRAK_GP, params={**params, "FORMAT": "tle"})
+        if response.status_code == 404:
+            return {}
+        response.raise_for_status()
+    except httpx.HTTPError as ex:
+        raise ValueError(f"CelesTrak is unreachable for {what} ({type(ex).__name__}). Try again later, or pass "
+                         "tle_line1/tle_line2. Do not query CelesTrak yourself.") from ex
+    return _parse_tle_text(response.text)
 
 
 def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
@@ -89,20 +112,55 @@ def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
     cached = _NORAD_TLES.get(norad_id)
     if cached and time.time() - cached[0] < TLE_CACHE_TTL_S:
         return cached[1]
-    try:
-        with httpx.Client(timeout=20, headers=UA) as http:
-            response = http.get(CELESTRAK_GP, params={"CATNR": int(norad_id), "FORMAT": "tle"})
-        response.raise_for_status()
-    except httpx.HTTPError as ex:
-        raise ValueError(f"CelesTrak is unreachable for NORAD id {norad_id} ({type(ex).__name__}). Try again later, "
-                         "or pass tle_line1/tle_line2.") from ex
-    found = _parse_tle_text(response.text)
+    found = _celestrak_gp({"CATNR": int(norad_id)}, f"NORAD id {norad_id}")
     if not found:
         raise ValueError(f"CelesTrak has no current orbit data (TLE) for NORAD id {norad_id}. Check the id at "
-                         "https://celestrak.org/satcat/search.php, or pass tle_line1/tle_line2.")
+                         "https://celestrak.org/satcat/search.php, leave norad_id out to look the name up, or pass "
+                         "tle_line1/tle_line2.")
     celestrak_name, (line1, line2) = next(iter(found.items()))
     _NORAD_TLES[norad_id] = (time.time(), (celestrak_name, line1, line2))
     return celestrak_name, line1, line2
+
+
+def fetch_tle_by_name(name: str) -> tuple[str, str, str]:
+    """
+    Current TLE of the satellite CelesTrak lists under `name`: (CelesTrak name, line1, line2).
+
+    Names are compared without case, spaces or punctuation ('SAOCOM-1A' finds 'SAOCOM 1A'). Looks first in the
+    Sentinel/Landsat TLEs of load_tles(), then asks CelesTrak for the name's first word; answers are cached 6 h in
+    memory. ValueError if no satellite or several match, listing the close names with their NORAD ids.
+
+    Args:
+        name: satellite name, e.g. 'PRISMA'.
+    """
+    wanted = name_key(name)
+    with contextlib.suppress(Exception):  # no group TLEs available: ask CelesTrak below
+        for sat_name, (line1, line2) in load_tles()[0].items():
+            if name_key(sat_name) == wanted:
+                return sat_name, line1, line2
+    cached = _NAME_TLES.get(wanted)
+    if cached and time.time() - cached[0] < TLE_CACHE_TTL_S:
+        return cached[1]
+    # CelesTrak matches a substring of its own spelling, so ask for the first word ('SAOCOM' for 'SAOCOM-1A').
+    word = next((part for part in re.split(r"[^A-Z0-9]+", name.upper()) if len(part) >= 3), "")
+    if not word:
+        raise ValueError(f"{name}: the name is too short to look up on CelesTrak; give its norad_id "
+                         "(https://celestrak.org/satcat/search.php) or tle_line1/tle_line2.")
+    found = _celestrak_gp({"NAME": word}, f"the name {name}")
+    exact = [(sat_name, tle) for sat_name, tle in found.items() if name_key(sat_name) == wanted]
+    if len(exact) == 1:
+        sat_name, (line1, line2) = exact[0]
+        _NAME_TLES[wanted] = (time.time(), (sat_name, line1, line2))
+        return sat_name, line1, line2
+    # Everything CelesTrak found for the first word, closest spellings first.
+    close = [f"{sat_name} (NORAD {line1[2:7].strip()})" for sat_name, (line1, _) in
+             sorted(found.items(), key=lambda item: not name_key(item[0]).startswith(wanted[:len(word) + 1]))][:10]
+    if exact:
+        raise ValueError(f"Several satellites on CelesTrak are named {name}: {close}. Give the norad_id of the one "
+                         "you mean.")
+    raise ValueError(f"CelesTrak lists no satellite named {name}"
+                     + (f"; close names: {close}. Use one of these names or its norad_id." if close else
+                        ". Give its norad_id (https://celestrak.org/satcat/search.php) or tle_line1/tle_line2."))
 
 
 def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:

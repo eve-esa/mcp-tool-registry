@@ -6,7 +6,7 @@ it, whether an optical image will be clear, when it can be downloaded, and which
 window.
 
 Sentinel-1/2 are discovered from ESA's plans and Landsat 8/9 is built in. Any other satellite can be defined in
-the `satellites` argument of a call (orbit by NORAD id or TLE, plus its swath); it is used for that call only and
+the `satellites` argument of a call (name, plus its swath; the orbit comes from CelesTrak); it is used for that call only and
 nothing is stored.
 
 This file is the MCP interface only. One function per tool, with the docstring the model reads. The rest
@@ -97,10 +97,11 @@ class SatelliteSpec(BaseModel):
     """A satellite not in the catalogue, for this call only (results are 'geometric')."""
 
     name: str = Field(description='e.g. "SENTINEL-3A"')
-    norad_id: int = Field(0, description="NORAD id; orbit from CelesTrak")
+    norad_id: int = Field(0, description="only if known for sure; leave out to look the name up on CelesTrak")
     tle_line1: str = Field("", description="instead of norad_id, with tle_line2")
     tle_line2: str = ""
-    swath_km: float = Field(0.0, description="full swath width, centred on the track")
+    swath_km: float = Field(0.0, description="full swath width, centred on the track; for a satellite that "
+                                             "tilts to its target, the width it can reach")
     near_km: float | None = Field(None, description="SAR instead of swath_km: near edge, km right of track")
     far_km: float | None = Field(None, description="far edge, km right of track")
     optical: bool = Field(True, description="false for radar")
@@ -121,7 +122,10 @@ def _run(fn, *args, satellites: list[str | SatelliteSpec] | None = None, **kwarg
         with catalog.call_satellites(entries) as satellite_names:
             if satellite_names is not None:
                 kwargs["satellite_names"] = satellite_names
-            return json.dumps(fn(*args, **kwargs))
+            result = fn(*args, **kwargs)
+            if catalog.call_notes():  # where each satellite object's orbit came from (and any id mismatch)
+                result["defined_satellites"] = catalog.call_notes()
+            return json.dumps(result)
     except Exception as ex:  # Every failure is reported to the model as data
         logger.info("%s failed: %s", getattr(fn, "__name__", fn), ex)
         return json.dumps({"error": str(ex)})
@@ -157,7 +161,7 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", days: int = 
         days: window length from start, e.g. 7 for 'the next 7 days' (default 10).
         missions: any of "S1", "S2", "LANDSAT" (default all).
         satellites: added to missions; given alone, only these. Each entry is a catalogue name, e.g.
-            "SENTINEL-1C", or a satellite object, e.g. {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270}.
+            "SENTINEL-1C", or a satellite object, e.g. {"name": "SENTINEL-3A", "swath_km": 1270}.
         max_cloud_pct: cloud threshold for likely_usable (default 30).
         min_coverage_pct: ignore passes covering less of the area (default 20).
         save_map: also save the footprint map (GeoJSON + PNG).
@@ -188,7 +192,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         days: window length, e.g. 1 for 'tomorrow', 7 for 'this week' (max 10 with a region).
         missions: any of "S1", "S2", "LANDSAT" (default all).
         satellites: added to missions; given alone, only these. Each entry is a catalogue name, e.g.
-            "SENTINEL-1C", or a satellite object, e.g. {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270}.
+            "SENTINEL-1C", or a satellite object, e.g. {"name": "SENTINEL-3A", "swath_km": 1270}.
         filename: optional map file name.
     """
     return _run(coverage.observed_areas, region, start, days, missions, filename=filename, satellites=satellites)
@@ -208,7 +212,7 @@ def predict_passes(aoi: str, start: str = "", end: str = "", days: int = 0,
         end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
         days: window length from start (default 7).
         satellites: default every catalogue satellite. Each entry is a catalogue name, e.g. "SENTINEL-1C", or a
-            satellite object, e.g. {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270}.
+            satellite object, e.g. {"name": "SENTINEL-3A", "swath_km": 1270}.
         min_coverage_pct: drop passes covering less of the area (default 10).
     """
     return _run(forecast.passes, aoi, start, end, min_coverage_pct=min_coverage_pct, days=days,

@@ -5,7 +5,9 @@ No network: no CelesTrak, ESA or Open-Meteo call. The live end-to-end checks are
 
     Inputs       AOI parsing (bbox, point, place name) and the time window (past dates, end before start)
     Satellites   a satellite defined in a call is visible only inside that call, also across threads;
-                 invalid definitions are rejected; {"name": ...} alone names a catalogue satellite
+                 invalid definitions are rejected; {"name": ...} alone names a catalogue satellite; the orbit's
+                 source is reported and a NORAD id whose CelesTrak name does not match is flagged; without
+                 an id the name is looked up on CelesTrak
     Missions     missions and satellites add up; satellites alone mean only those
     Revisits     reference time required; repeat-cycle dates the orbit does not confirm are flagged; a satellite
                  defined in a call gets same-direction, same-track passes from its orbit
@@ -108,6 +110,38 @@ def test_missions_and_satellites_add_up():
     missions, names = catalog.select_satellites(["LANDSAT"], ["SENTINEL-1C"])
     assert set(names) == {"LANDSAT 8", "LANDSAT 9", "SENTINEL-1C"} and set(missions) == {"LANDSAT", "S1"}
     assert catalog.select_satellites(None, ["SENTINEL-1C"])[1] == ["SENTINEL-1C"]
+
+
+def test_orbit_source_is_reported_and_a_wrong_id_flagged(monkeypatch):
+    from orbitcast import orbits
+    monkeypatch.setattr(orbits, "fetch_tle_by_norad", lambda norad_id: ("ISS (ZARYA)", *TLE))
+    with catalog.call_satellites([{**SPEC, "tle_line1": "", "tle_line2": "", "norad_id": 25544}]):
+        note = catalog.call_notes()[0]
+    assert note["orbit"] == "CelesTrak NORAD 25544: ISS (ZARYA)" and "does not look like SAT-TEST" in note["warning"]
+    with catalog.call_satellites([SPEC]):
+        assert catalog.call_notes() == [{"name": "SAT-TEST", "orbit": "TLE given in the call, epoch 2026-12-03"}]
+    assert catalog._same_satellite("SAOCOM-1A", "SAOCOM 1A") and not catalog._same_satellite("PRISMA", "ISS (ZARYA)")
+
+
+def test_orbit_is_looked_up_by_name(monkeypatch):
+    from orbitcast import orbits
+    tle_b = (TLE[0].replace("41335", "46265"), TLE[1].replace("41335", "46265"))
+    queries = []
+
+    def celestrak(params, what):
+        queries.append(params)
+        return {"SAOCOM 1A": TLE, "SAOCOM 1B": tle_b} if params == {"NAME": "SAOCOM"} else {}
+
+    monkeypatch.setattr(orbits, "load_tles", lambda: ({}, {}))
+    monkeypatch.setattr(orbits, "_celestrak_gp", celestrak)
+    monkeypatch.setattr(orbits, "_NAME_TLES", {})
+    with catalog.call_satellites([{"name": "SAOCOM-1A", "near_km": 200, "far_km": 520, "optical": False}]):
+        assert catalog.call_notes()[0]["orbit"] == "CelesTrak NORAD 41335: SAOCOM 1A (found by name)"
+    with pytest.raises(ValueError, match=r"no satellite named SAOCOM-1C; close names: \['SAOCOM 1A \(NORAD 41335"):
+        orbits.fetch_tle_by_name("SAOCOM-1C")
+    with pytest.raises(ValueError, match="lists no satellite named PRISMA. Give its norad_id"):
+        orbits.fetch_tle_by_name("PRISMA")
+    assert queries[0] == {"NAME": "SAOCOM"}
 
 
 def test_unknown_name_is_rejected():

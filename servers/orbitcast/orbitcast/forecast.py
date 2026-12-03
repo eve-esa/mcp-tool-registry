@@ -419,7 +419,7 @@ def _orbit_revisits(name: str, aoi: BaseGeometry, ref: dt.datetime, count: int) 
               "method": f"orbit search: same direction, ground track within {SAME_TRACK_KM:g} km, next "
                         f"{MAX_HORIZON_DAYS} days", "revisits": out}
     if len(out) < count:
-        result["warnings"] = [f"{len(out)} of {count} revisits found within the {MAX_HORIZON_DAYS}-day orbit horizon: "
-                              f"{name} repeats its ground track less often. predict_passes lists its other passes, "
-                              "with a different viewing geometry."]
+        result["warnings"] = [f"{len(out)} of {count} revisits found between {_iso(start)} and {_iso(end)}, the "
+                              f"{MAX_HORIZON_DAYS}-day orbit horizon: {name} may repeat its ground track less often. "
+                              "predict_passes lists its other passes, with a different viewing geometry."]
     return result

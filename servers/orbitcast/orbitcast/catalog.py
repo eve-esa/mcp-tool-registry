@@ -20,6 +20,7 @@ saved and never seen by another call.
 
 import datetime as dt
 import os
+import re
 from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -222,29 +223,46 @@ def select_satellites(missions: list[str] | None = None,
     return sorted({ACTIVE[sat_name] for sat_name in names}), names
 
 
+def call_notes() -> list[dict[str, str]]:
+    """Where the orbit of each satellite defined in the current call comes from, with any name mismatch."""
+    return list((_CALL.get() or {}).get("NOTES", {}).values())
+
+
+def name_key(name: str) -> str:
+    """Satellite name without case, spaces or punctuation: 'SAOCOM-1A' and 'SAOCOM 1A' give 'SAOCOM1A'."""
+    return re.sub(r"[^A-Z0-9]", "", name.upper())
+
+
+def _same_satellite(name: str, celestrak_name: str) -> bool:
+    """Whether a given name and CelesTrak's name look like the same satellite ('SAOCOM-1A' ~ 'SAOCOM 1A')."""
+    given, official = name_key(name), name_key(celestrak_name)
+    return bool(given and official) and (given in official or official in given)
+
+
 def call_tles() -> dict[str, tuple[str, str]]:
     """TLE lines of the satellites defined in the current call: {name: (line1, line2)}."""
     return (_CALL.get() or {}).get("TLES", {})
 
 
-def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], float, tuple[str, str]]:
+def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], float, tuple[str, str],
+                                                    dict[str, str]]:
     """
     Check a satellite defined in a call and build its catalogue entries. ValueError on invalid input.
 
-    Returns (name, mission, sensor model, latency in hours, TLE lines).
+    Returns (name, mission, sensor model, latency in hours, TLE lines, note on the orbit's source).
 
     Args:
-        spec: name; norad_id or tle_line1 + tle_line2; swath_km or near_km + far_km; optional optical,
+        spec: name; optional norad_id or tle_line1 + tle_line2 (else the name is looked up on CelesTrak);
+            swath_km or near_km + far_km; optional optical,
             descending_only, latency_h, sensor, mission. No repeat cycle: next_revisit_after searches the orbit.
     """
     from skyfield.api import EarthSatellite, load  # local: keeps the catalogue light to import
 
-    from .orbits import fetch_tle_by_norad  # local: orbits imports the catalogue
+    from .orbits import fetch_tle_by_name, fetch_tle_by_norad  # local: orbits imports the catalogue
 
     name = str(spec.get("name") or "").upper().strip()
     if not name:
-        raise ValueError("A satellite object needs a name, e.g. {'name': 'SENTINEL-3A', 'norad_id': 41335, "
-                         "'swath_km': 1270}.")
+        raise ValueError("A satellite object needs a name, e.g. {'name': 'SENTINEL-3A', 'swath_km': 1270}.")
     if name in ACTIVE:
         raise ValueError(f"{name} is already in the catalogue and cannot be redefined: pass only its name.")
 
@@ -267,23 +285,31 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
     if latency_h < 0:
         raise ValueError(f"{name}: latency_h must be >= 0.")
 
-    # Orbit: from CelesTrak by NORAD id, or the TLE lines given in the call.
+    # Orbit: the TLE lines given in the call, or CelesTrak by NORAD id, else by name.
     norad_id = int(spec.get("norad_id") or 0)
     line1, line2 = str(spec.get("tle_line1") or "").strip(), str(spec.get("tle_line2") or "").strip()
     if norad_id > 0:
-        _, line1, line2 = fetch_tle_by_norad(norad_id)
-    elif line1 and line2:
+        celestrak_name, line1, line2 = fetch_tle_by_norad(norad_id)
+        note = {"name": name, "orbit": f"CelesTrak NORAD {norad_id}: {celestrak_name}"}
+        if not _same_satellite(name, celestrak_name):
+            note["warning"] = (f"NORAD {norad_id} is {celestrak_name} on CelesTrak, which does not look like "
+                               f"{name}. If it is another satellite, these results are wrong: leave norad_id out "
+                               "to look the name up, or check the id at https://celestrak.org/satcat/search.php.")
+    elif line1 or line2:
         if not (line1.startswith("1 ") and line2.startswith("2 ") and len(line1) >= 69 and len(line2) >= 69):
             raise ValueError(f"{name}: tle_line1/tle_line2 must be the two 69-character TLE lines starting with "
                              "'1 ' and '2 '.")
     else:
-        raise ValueError(f"{name}: give norad_id (orbit fetched from CelesTrak) or both tle_line1 and tle_line2.")
-    EarthSatellite(line1, line2, name, load.timescale(builtin=True))  # raises if the TLE cannot be read
+        celestrak_name, line1, line2 = fetch_tle_by_name(name)
+        note = {"name": name, "orbit": f"CelesTrak NORAD {line1[2:7].strip()}: {celestrak_name} (found by name)"}
+    orbit = EarthSatellite(line1, line2, name, load.timescale(builtin=True))  # raises if the TLE cannot be read
+    if norad_id <= 0 and spec.get("tle_line1"):
+        note = {"name": name, "orbit": f"TLE given in the call, epoch {orbit.epoch.utc_strftime('%Y-%m-%d')}"}
 
     sensor_model = {"sensor": spec.get("sensor") or "user-defined", "near_km": float(near_km),
                     "far_km": float(far_km), "repeat_days": 0, "optical": bool(spec.get("optical", True)),
                     "descending_only": bool(spec.get("descending_only", False))}
-    return name, mission, sensor_model, latency_h, (line1, line2)
+    return name, mission, sensor_model, latency_h, (line1, line2), note
 
 
 @contextmanager
@@ -300,7 +326,7 @@ def call_satellites(entries: list[str | dict[str, Any]] | None) -> Iterator[list
     if not entries:
         yield None
         return
-    layer: dict[str, dict[str, Any]] = {"ACTIVE": {}, "SENSORS": {}, "LATENCY_H": {}, "TLES": {}}
+    layer: dict[str, dict[str, Any]] = {"ACTIVE": {}, "SENSORS": {}, "LATENCY_H": {}, "TLES": {}, "NOTES": {}}
     names = []
     for entry in entries:
         if isinstance(entry, dict) and not any(entry.get(field) for field in DEFINITION_FIELDS):
@@ -308,13 +334,13 @@ def call_satellites(entries: list[str | dict[str, Any]] | None) -> Iterator[list
         if isinstance(entry, str):
             names.append(entry.upper().strip())
             continue
-        name, mission, sensor_model, latency_h, tle = _define_satellite(entry)
+        name, mission, sensor_model, latency_h, tle, note = _define_satellite(entry)
         if name in layer["ACTIVE"]:
             raise ValueError(f"{name} is defined twice.")
         if layer["SENSORS"].get(mission, sensor_model) != sensor_model:
             raise ValueError(f"Satellites of mission {mission} must share the same sensor model.")
         layer["ACTIVE"][name], layer["SENSORS"][mission] = mission, sensor_model
-        layer["LATENCY_H"][mission], layer["TLES"][name] = latency_h, tle
+        layer["LATENCY_H"][mission], layer["TLES"][name], layer["NOTES"][name] = latency_h, tle, note
         names.append(name)
     token = _CALL.set(layer)
     try:
