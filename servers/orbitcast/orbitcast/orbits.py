@@ -179,8 +179,8 @@ def satellites(names: list[str] | None = None) -> tuple[dict[str, EarthSatellite
 
 
 def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, sat_names: list[str] | None = None,
-                      min_coverage_pct: float = 1.0, include_unusable: bool = False,
-                      footprints: bool = False) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, Any]]:
+                      min_coverage_pct: float = 1.0, include_unusable: bool = False, footprints: bool = False,
+                      track_offsets: bool = False) -> tuple[list[dict[str, Any]], dict[str, int], dict[str, Any]]:
     """
     Every time a satellite's swath covers enough of the AOI in [start, end].
 
@@ -195,6 +195,8 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
         include_unusable: keep (and flag) optical night passes and ascending passes of descending-only sensors,
             instead of only counting them in `skipped`.
         footprints: add the swath polygon to each pass (for maps; never sent to the model).
+        track_offsets: add track_offset_km, the signed distance of the AOI centre right of the ground track, to
+            compare viewing geometries (for next_revisit_after; not sent to the model).
     """
     if end <= start:
         raise ValueError("end must be after start.")
@@ -311,6 +313,8 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
                 "expected_available_utc": _iso(available_utc(mission, pass_time))}
             if reason:
                 overpass["not_acquired_reason"] = reason
+            if track_offsets:
+                overpass["track_offset_km"] = float(offset_km)
             if footprints:  # shapely polygon for plotting/GeoJSON; never returned to the model
                 # use the whole refined segment (~±700 km along track), not just the part near the AOI
                 segment = np.arange(1, len(dist_km) - 1)

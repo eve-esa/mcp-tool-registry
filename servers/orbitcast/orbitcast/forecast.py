@@ -17,6 +17,8 @@ Functions return plain dicts and raise ValueError with a fix-it message; server.
 import datetime as dt
 from typing import Any
 
+from shapely.geometry.base import BaseGeometry
+
 from .catalog import (
     ACTIVE,
     CATALOG_INFO,
@@ -266,7 +268,7 @@ def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | Non
         max_cloud_pct: optical passes above this forecast cloud % are labelled 'cloudy'.
         min_coverage_pct: minimum % of the area a pass must cover.
         days: window length, instead of `end`.
-        satellite_names: specific satellites, instead of `missions`.
+        satellite_names: satellites added to `missions`; alone, only these.
     """
     g = parse_aoi(aoi)
     s, e = window(start, end, 10, days)
@@ -330,9 +332,16 @@ def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | Non
             "warnings": warnings, "provenance": prov}
 
 
+# Two passes view the area with the same geometry when they fly in the same direction and the area sits at the
+# same distance from the ground track. Repeat orbits land within ~5 km; the nearest other tracks are 70+ km away.
+SAME_TRACK_KM = 25.0
+
+
 def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) -> dict[str, Any]:
     """
-    Next same-geometry acquisitions: reference time + whole repeat cycles, refined by orbit within 30 days.
+    Next acquisitions with the reference scene's geometry. Catalogue satellites: reference time + whole repeat
+    cycles, each checked by orbit within 30 days. Satellites defined in a call (no known cycle): the next passes
+    of the next 30 days in the same direction over the same ground track.
 
     Args:
         satellite: satellite name, e.g. 'SENTINEL-1C'.
@@ -343,19 +352,20 @@ def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) 
     name = satellite.upper().strip()
     if name not in ACTIVE:
         raise ValueError(f"Unknown satellite '{satellite}'. Use one of {sorted(ACTIVE)}.")
-    repeat = SENSORS[ACTIVE[name]]["repeat_days"]
-    if not repeat:
-        raise ValueError(f"The repeat cycle of {name} is unknown. Give repeat_days only if you know the orbit's "
-                         "exact repeat cycle; otherwise use predict_passes to list its next passes.")
     if not reference_time_utc:
         raise ValueError("reference_time_utc is required: the sensing time of the reference scene, e.g. a time_utc "
                          "from forecast_observations or predict_passes.")
     g, ref = parse_aoi(aoi), parse_time(reference_time_utc)
+    count = max(1, min(count, 10))
+    repeat = SENSORS[ACTIVE[name]]["repeat_days"]
+    if not repeat:
+        return _orbit_revisits(name, g, ref, count)
+
     rep = dt.timedelta(days=repeat)
     now = dt.datetime.now(UTC)
     k = max(1, int((now - ref) / rep) + 1)
     out, missed = [], 0
-    for i in range(k, k + max(1, min(count, 10))):
+    for i in range(k, k + count):
         t = ref + i * rep
         item = {"time_utc": _iso(t), "cycles_after_reference": i, "confidence": "repeat_cycle"}
         if (t - now).days <= MAX_HORIZON_DAYS:
@@ -364,12 +374,52 @@ def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) 
             if ps:
                 item.update(time_utc=ps[0]["time_utc"], coverage_pct=ps[0]["coverage_pct"], confidence="geometric",
                             expected_available_utc=ps[0]["expected_available_utc"])
-            else:  # the orbit does not pass here then: the cycle or the reference time is wrong
+            else:  # the orbit does not pass here then: the reference time is not a pass of this satellite
                 item["confidence"], missed = "no_pass_found", missed + 1
         out.append(item)
     result = {"satellite": name, "reference_time_utc": _iso(ref), "repeat_days": repeat, "revisits": out}
     if missed:
         result["warnings"] = [f"Orbit prediction finds no pass of {name} over the area within 20 min of {missed} of "
-                              f"these dates: the repeat cycle ({repeat} d) or the reference time does not match "
-                              "this orbit. Do not report those dates as revisits; use predict_passes instead."]
+                              "these dates: the reference time is probably not a pass of this satellite. Use a "
+                              "time_utc from predict_passes."]
+    return result
+
+
+def _orbit_revisits(name: str, aoi: BaseGeometry, ref: dt.datetime, count: int) -> dict[str, Any]:
+    """
+    Revisits of a satellite without a known repeat cycle: its passes over the AOI in the next MAX_HORIZON_DAYS
+    with the reference pass's direction and a ground track within SAME_TRACK_KM.
+
+    Args:
+        name: satellite name (in ACTIVE).
+        aoi: area of interest.
+        ref: reference acquisition time; a pass of `name` must lie within 20 minutes of it.
+        count: number of revisits to return.
+    """
+    near_ref, _, _ = predict_geometric(aoi, ref - dt.timedelta(minutes=20), ref + dt.timedelta(minutes=20), [name],
+                                       1.0, include_unusable=True, track_offsets=True)
+    if not near_ref:
+        raise ValueError(f"No pass of {name} over the area within 20 min of {_iso(ref)}: give the time of one of "
+                         "its passes, e.g. a time_utc from predict_passes.")
+    reference = min(near_ref, key=lambda p: abs(parse_time(p["time_utc"]) - ref))
+    now = dt.datetime.now(UTC).replace(microsecond=0)
+    start = max(parse_time(reference["time_utc"]) + dt.timedelta(hours=1), now)
+    end = now + dt.timedelta(days=MAX_HORIZON_DAYS)
+    candidates, _, _ = predict_geometric(aoi, start, end, [name], 1.0, include_unusable=True, track_offsets=True) \
+        if start < end else ([], {}, {})
+    out = []
+    for p in candidates:
+        shift_km = abs(p["track_offset_km"] - reference["track_offset_km"])
+        if p["direction"] == reference["direction"] and shift_km <= SAME_TRACK_KM:
+            item = {key: value for key, value in p.items() if key not in ("track_offset_km", "satellite", "mission")}
+            out.append({**item, "track_shift_km": round(shift_km, 1)})
+        if len(out) == count:
+            break
+    result = {"satellite": name, "reference_time_utc": reference["time_utc"],
+              "method": f"orbit search: same direction, ground track within {SAME_TRACK_KM:g} km, next "
+                        f"{MAX_HORIZON_DAYS} days", "revisits": out}
+    if len(out) < count:
+        result["warnings"] = [f"{len(out)} of {count} revisits found within the {MAX_HORIZON_DAYS}-day orbit horizon: "
+                              f"{name} repeats its ground track less often. predict_passes lists its other passes, "
+                              "with a different viewing geometry."]
     return result

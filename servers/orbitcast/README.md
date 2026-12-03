@@ -36,19 +36,20 @@ window is `start`/`end` (ISO UTC) or `days=N`. Past dates are rejected. Errors c
 the agent can correct its call.
 
 **Other satellites:** `forecast_observations`, `predict_passes` and `observed_areas`
-take `satellites`, which overrides `missions`; `next_revisit_after` takes `satellite`. Each entry is a catalogue
-name or an object that defines a satellite for that call only, so nothing is stored on the server:
+take `satellites`, which is added to `missions` (given alone, only those satellites); `next_revisit_after` takes
+`satellite`. Each entry is a catalogue name or an object that defines a satellite for that call only, so nothing
+is stored on the server:
 
 ```json
-"satellites": ["SENTINEL-1C",
-               {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270, "descending_only": true,
-                "repeat_days": 27, "sensor": "OLCI"}]
+"missions": ["S1"],
+"satellites": [{"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270, "descending_only": true}]
 ```
 
 The orbit comes from `norad_id` (CelesTrak) or `tle_line1`/`tle_line2`. The swath is `swath_km` (centred on the
 track) or `near_km`/`far_km` (side-looking sensors). Optional: `optical` (default true), `descending_only`,
-`repeat_days`, `latency_h` (default 24), `sensor`, `mission`. These satellites have no ESA plan, so their results
-are `geometric`.
+`latency_h` (default 24). These satellites have no ESA plan, so their results are `geometric`. They have no repeat
+cycle either: `next_revisit_after` finds their revisits in the orbit, as the next passes of the next 30 days in
+the same direction over the same ground track (within 25 km).
 
 ## Output files
 

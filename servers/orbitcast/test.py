@@ -114,8 +114,7 @@ async def main():
               oa.get("files"))
 
         # Satellite defined in the call (Sentinel-3A), mixed with a catalogue name
-        s3 = {"name": "SENTINEL-3A-TEST", "norad_id": 41335, "swath_km": 1270, "descending_only": True,
-              "repeat_days": 27, "sensor": "OLCI"}
+        s3 = {"name": "SENTINEL-3A-TEST", "norad_id": 41335, "swath_km": 1270, "descending_only": True}
         fc3 = await call("forecast_observations", aoi=VALENCIA, days=3, satellites=[s3, "SENTINEL-1C"])
         sats3 = {p["satellite"] for p in fc3.get("timeline", [])}
         check("call satellite is forecast with a catalogue one", {"SENTINEL-3A-TEST", "SENTINEL-1C"} <= sats3,
@@ -123,9 +122,16 @@ async def main():
         check("call satellite is geometric only", {p["confidence"] for p in fc3.get("timeline", [])
                                                    if p["satellite"] == "SENTINEL-3A-TEST"}
               <= {"geometric", "likely_usable", "cloudy"})
-        rv = await call("next_revisit_after", satellite=s3, reference_time_utc="2026-11-01T10:00:00Z", aoi=VALENCIA)
-        check("call satellite gives revisits", rv.get("repeat_days") == 27 and bool(rv.get("revisits")),
-              rv.get("error", ""))
+        mixed = await call("forecast_observations", aoi=VALENCIA, days=3, missions=["S1"], satellites=[s3])
+        missions_mixed = {p["mission"] for p in mixed.get("timeline", [])}
+        check("missions and satellites add up", {"S1", "SENTINEL-3A-TEST"} <= missions_mixed,
+              mixed.get("error") or sorted(missions_mixed))
+        first_s3 = next((p["time_utc"] for p in fc3.get("timeline", []) if p["satellite"] == "SENTINEL-3A-TEST"), "")
+        rv = await call("next_revisit_after", satellite=s3, reference_time_utc=first_s3, aoi=VALENCIA, count=1)
+        shifts = [r.get("track_shift_km", 99) for r in rv.get("revisits", [])]
+        check("call satellite revisit found in its orbit (27 d repeat)",
+              "orbit search" in rv.get("method", "") and bool(shifts) and max(shifts) <= 25,
+              rv.get("error") or rv.get("revisits"))
 
         # Nothing is stored: the next call does not know it
         cat2 = await call("list_eo_satellites")

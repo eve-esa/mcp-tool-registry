@@ -6,7 +6,9 @@ No network: no CelesTrak, ESA or Open-Meteo call. The live end-to-end checks are
     Inputs       AOI parsing (bbox, point, place name) and the time window (past dates, end before start)
     Satellites   a satellite defined in a call is visible only inside that call, also across threads;
                  invalid definitions are rejected; {"name": ...} alone names a catalogue satellite
-    Revisits     reference time required; repeat-cycle dates the orbit does not confirm are flagged
+    Missions     missions and satellites add up; satellites alone mean only those
+    Revisits     reference time required; repeat-cycle dates the orbit does not confirm are flagged; a satellite
+                 defined in a call gets same-direction, same-track passes from its orbit
     Merge        planned / dropped / extra data takes; Sentinel-2 gets no mode
     Fallback     without orbit data, forecast lists ESA's planned Sentinel-1/2 images and warns
     Output       compact sources, safe and unique file names, the PNG preview
@@ -34,7 +36,7 @@ from orbitcast.geo import UTC, parse_aoi  # noqa: E402
 # Sentinel-3A TLE (NORAD 41335), epoch 2026-12-03: only parsed, never propagated far from its epoch here.
 TLE = ("1 41335U 16011A   26337.22951453  .00000064  00000+0  44627-4 0  9993",
        "2 41335  98.6276  42.1774 0000943  84.1102 276.0186 14.26739938562165")
-SPEC = {"name": "SAT-TEST", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km": 1270, "repeat_days": 27}
+SPEC = {"name": "SAT-TEST", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km": 1270}
 
 
 # ---------- Inputs ----------
@@ -60,7 +62,7 @@ def test_call_satellite_exists_only_inside_the_call():
     with catalog.call_satellites([SPEC, "LANDSAT 9"]) as names:
         assert names == ["SAT-TEST", "LANDSAT 9"]
         assert catalog.ACTIVE["SAT-TEST"] == "SAT-TEST"
-        assert catalog.SENSORS["SAT-TEST"]["repeat_days"] == 27
+        assert catalog.SENSORS["SAT-TEST"]["repeat_days"] == 0  # no cycle: revisits come from the orbit
         assert catalog.call_tles()["SAT-TEST"] == TLE
     assert "SAT-TEST" not in catalog.ACTIVE
     assert "SAT-TEST" not in catalog.SENSORS
@@ -102,6 +104,12 @@ def test_name_only_object_is_the_catalogue_satellite():
         assert names == ["LANDSAT 9"]
 
 
+def test_missions_and_satellites_add_up():
+    missions, names = catalog.select_satellites(["LANDSAT"], ["SENTINEL-1C"])
+    assert set(names) == {"LANDSAT 8", "LANDSAT 9", "SENTINEL-1C"} and set(missions) == {"LANDSAT", "S1"}
+    assert catalog.select_satellites(None, ["SENTINEL-1C"])[1] == ["SENTINEL-1C"]
+
+
 def test_unknown_name_is_rejected():
     with pytest.raises(ValueError, match="Unknown satellites"), catalog.call_satellites(["SAT-NOPE"]):
         pass
@@ -118,7 +126,29 @@ def test_revisit_flags_dates_the_orbit_does_not_confirm(monkeypatch):
     ref = forecast._iso(dt.datetime.now(UTC) - dt.timedelta(days=1))
     result = forecast.revisits("LANDSAT 9", ref, "-0.55,39.25,-0.25,39.55", count=2)
     assert [r["confidence"] for r in result["revisits"]] == ["no_pass_found", "no_pass_found"]
-    assert "Do not report those dates" in result["warnings"][0]
+    assert "not a pass of this satellite" in result["warnings"][0]
+
+
+def test_call_satellite_revisits_come_from_its_orbit(monkeypatch):
+    t0 = dt.datetime.now(UTC) + dt.timedelta(days=1)
+
+    def pass_(days, direction, offset_km):
+        return {"time_utc": forecast._iso(t0 + dt.timedelta(days=days)), "satellite": "SAT-TEST",
+                "mission": "SAT-TEST", "direction": direction, "coverage_pct": 100.0, "confidence": "geometric",
+                "track_offset_km": offset_km}
+
+    def orbit(aoi, start, end, names, *args, **kwargs):
+        passes = [pass_(0, "descending", 200.0), pass_(3, "descending", 290.0),  # other track
+                  pass_(5, "ascending", 201.0),                                  # other direction
+                  pass_(27, "descending", 203.5)]                                # same track: the revisit
+        return [p for p in passes if start <= forecast.parse_time(p["time_utc"]) <= end], {}, {}
+
+    monkeypatch.setattr(forecast, "predict_geometric", orbit)
+    with catalog.call_satellites([SPEC]):
+        result = forecast.revisits("SAT-TEST", forecast._iso(t0), "-0.55,39.25,-0.25,39.55", count=2)
+    assert [r["time_utc"] for r in result["revisits"]] == [forecast._iso(t0 + dt.timedelta(days=27))]
+    assert result["revisits"][0]["track_shift_km"] == 3.5 and "track_offset_km" not in result["revisits"][0]
+    assert "1 of 2 revisits" in result["warnings"][0]
 
 
 # ---------- Merge of orbit passes and ESA data takes ----------

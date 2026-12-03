@@ -35,7 +35,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         start: window start (ISO UTC); empty = now.
         days: window length (max 10 with a region, 3 without).
         missions: mission codes; default S1, S2 and LANDSAT.
-        satellite_names: specific satellites, instead of `missions`.
+        satellite_names: satellites added to `missions`; alone, only these.
         filename: optional file name; a unique suffix is always added.
     """
     # --- Inputs: region (None = whole world), time window, satellites ---

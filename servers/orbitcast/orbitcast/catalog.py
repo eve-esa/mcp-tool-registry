@@ -202,8 +202,9 @@ def source_of(name: str) -> str:
 def select_satellites(missions: list[str] | None = None,
                       satellite_names: list[str] | None = None) -> tuple[list[str], list[str]]:
     """
-    (missions, satellite names) for a tool call: the given satellites (they override `missions`), else the
-    satellites of the given missions. ValueError lists the available ones.
+    (missions, satellite names) for a tool call: the satellites of `missions` plus the given satellites. Given
+    satellites without missions mean only those; neither means the default missions. ValueError lists the
+    available ones.
 
     Args:
         missions: mission codes, e.g. ['S1', 'S2'].
@@ -216,6 +217,8 @@ def select_satellites(missions: list[str] | None = None,
     if unknown:
         raise ValueError(f"Unknown satellites {unknown}. Use one of {sorted(ACTIVE)}, or define a new one as an "
                          "object in satellites.")
+    if missions:  # both given: they add up
+        names = list(dict.fromkeys(mission_satellites(missions)[1] + names))
     return sorted({ACTIVE[sat_name] for sat_name in names}), names
 
 
@@ -232,7 +235,7 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
 
     Args:
         spec: name; norad_id or tle_line1 + tle_line2; swath_km or near_km + far_km; optional optical,
-            descending_only, repeat_days, latency_h, sensor, mission.
+            descending_only, latency_h, sensor, mission. No repeat cycle: next_revisit_after searches the orbit.
     """
     from skyfield.api import EarthSatellite, load  # local: keeps the catalogue light to import
 
@@ -260,9 +263,9 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
     mission = str(spec.get("mission") or name).upper().strip()
     if mission in RESERVED_MISSIONS or mission in ACTIVE.values():
         raise ValueError(f"{name}: mission {mission} is already used by catalogue satellites; choose another.")
-    repeat_days, latency_h = float(spec.get("repeat_days") or 0), float(spec.get("latency_h", 24.0))
-    if repeat_days < 0 or latency_h < 0:
-        raise ValueError(f"{name}: repeat_days and latency_h must be >= 0.")
+    latency_h = float(spec.get("latency_h", 24.0))
+    if latency_h < 0:
+        raise ValueError(f"{name}: latency_h must be >= 0.")
 
     # Orbit: from CelesTrak by NORAD id, or the TLE lines given in the call.
     norad_id = int(spec.get("norad_id") or 0)
@@ -278,7 +281,7 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
     EarthSatellite(line1, line2, name, load.timescale(builtin=True))  # raises if the TLE cannot be read
 
     sensor_model = {"sensor": spec.get("sensor") or "user-defined", "near_km": float(near_km),
-                    "far_km": float(far_km), "repeat_days": repeat_days, "optical": bool(spec.get("optical", True)),
+                    "far_km": float(far_km), "repeat_days": 0, "optical": bool(spec.get("optical", True)),
                     "descending_only": bool(spec.get("descending_only", False))}
     return name, mission, sensor_model, latency_h, (line1, line2)
 

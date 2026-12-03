@@ -105,7 +105,6 @@ class SatelliteSpec(BaseModel):
     far_km: float | None = Field(None, description="far edge, km right of track")
     optical: bool = Field(True, description="false for radar")
     descending_only: bool = False
-    repeat_days: float = Field(0.0, description="exact orbit repeat cycle (next_revisit_after); 0 if unknown")
     latency_h: float = Field(24.0, description="hours to download")
 
 
@@ -157,8 +156,8 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", days: int = 
         end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
         days: window length from start, e.g. 7 for 'the next 7 days' (default 10).
         missions: any of "S1", "S2", "LANDSAT" (default all).
-        satellites: overrides missions. Each entry is a catalogue name, e.g. "SENTINEL-1C", or a
-            satellite object, e.g. {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270}.
+        satellites: added to missions; given alone, only these. Each entry is a catalogue name, e.g.
+            "SENTINEL-1C", or a satellite object, e.g. {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270}.
         max_cloud_pct: cloud threshold for likely_usable (default 30).
         min_coverage_pct: ignore passes covering less of the area (default 20).
         save_map: also save the footprint map (GeoJSON + PNG).
@@ -188,8 +187,8 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         start: ISO-8601 UTC start; leave empty for now.
         days: window length, e.g. 1 for 'tomorrow', 7 for 'this week' (max 10 with a region).
         missions: any of "S1", "S2", "LANDSAT" (default all).
-        satellites: overrides missions. Each entry is a catalogue name, e.g. "SENTINEL-1C", or a
-            satellite object, e.g. {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270}.
+        satellites: added to missions; given alone, only these. Each entry is a catalogue name, e.g.
+            "SENTINEL-1C", or a satellite object, e.g. {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270}.
         filename: optional map file name.
     """
     return _run(coverage.observed_areas, region, start, days, missions, filename=filename, satellites=satellites)
@@ -237,12 +236,13 @@ def get_acquisition_plan(mission: str, aoi: str, start: str = "", end: str = "",
 def next_revisit_after(satellite: str | SatelliteSpec, reference_time_utc: str, aoi: str, count: int = 3) -> str:
     """
     Next acquisitions with the same viewing geometry (same relative orbit) as a reference scene, for before/after
-    change detection or InSAR. Uses the exact repeat cycle (S1 12 d, S2 10 d, Landsat 16 d) and checks each date
-    with orbit prediction when it is within 30 days.
+    change detection or InSAR. Catalogue satellites use the exact repeat cycle (S1 12 d, S2 10 d, Landsat 16 d),
+    each date checked by orbit within 30 days. A satellite object is searched in its orbit: the next passes of the
+    next 30 days in the same direction over the same ground track.
 
     Args:
-        satellite: platform of the reference scene, e.g. "SENTINEL-1C", or a satellite object with its known
-            repeat_days.
+        satellite: platform of the reference scene: a catalogue name, e.g. "SENTINEL-1C", or a satellite object
+            as in forecast_observations.
         reference_time_utc: sensing time of the reference scene, ISO-8601 UTC (required).
         aoi: 'west,south,east,north' in degrees, a GeoJSON polygon, or a point 'lon,lat'.
         count: how many revisits to return (default 3, max 10).
