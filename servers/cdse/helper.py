@@ -21,28 +21,88 @@ DEM                 → "dem"
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import logging
 import os
-import threading
-import time
-from typing import Optional
+from pathlib import Path
+
+import requests
+from dotenv import load_dotenv
+from mcp.server.lowlevel.server import request_ctx
 from oauthlib.oauth2 import BackendApplicationClient
 from requests_oauthlib import OAuth2Session
 
-import requests
-
 logger = logging.getLogger(__name__)
 
-import os, requests
 
+# ---------------------------------------------------------------------------
+# Load .env (same directory as this file) before reading configuration
+# ---------------------------------------------------------------------------
+
+_SERVER_DIR = Path(__file__).resolve().parent
+_ENV_PATH = _SERVER_DIR / ".env"
+# Do not override variables already set in the process (e.g. Cursor MCP envFile).
+load_dotenv(_ENV_PATH, override=False)
 
 _PROCESS_URL = "https://sh.dataspace.copernicus.eu/process/v1"
 
-def _get_token() -> str:
+# Same role as the EFFIS save directory: every image has a filesystem path.
+# EVE folds the image stub into a JSON object that already has `path`.
+_SAVE_DIR = Path(os.getenv("CDSE_SAVE_DIR", "/tmp/cdse_images"))
 
-    client_id =  os.environ.get("CDSE_CLIENT_ID", "")
-    client_secret =  os.environ.get("CDSE_CLIENT_SECRET", "")
+
+def _image_file(
+    *,
+    collection_type: str,
+    bbox: list[float],
+    start_date: str,
+    end_date: str,
+    width: int,
+    height: int,
+) -> Path:
+    """Stable JPEG name under ``CDSE_SAVE_DIR``."""
+    digest = hashlib.sha1(
+        f"{collection_type}|{bbox}|{start_date}|{end_date}|{width}|{height}".encode()
+    ).hexdigest()[:8]
+    return _SAVE_DIR / f"{collection_type}_{start_date}_{end_date}_{digest}.jpg"
+
+
+def _write_image(path: Path, image_bytes: bytes) -> tuple[str, int]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(image_bytes)
+    return str(path.resolve()), len(image_bytes)
+
+def _request_headers() -> dict[str, str]:
+    """Return the current HTTP headers, or {} when the call has no request.
+
+    ``request_ctx`` is the context var MCP sets for the tool call. Starlette
+    stores header names in lower case. Stdio leaves the var unset.
+    """
+    try:
+        request = request_ctx.get().request
+    except LookupError:
+        return {}
+    if request is None or not hasattr(request, "headers"):
+        return {}
+    return {str(name).lower(): str(value) for name, value in request.headers.items()}
+
+
+def _cdse_credentials() -> tuple[str, str]:
+    """Read the Copernicus client from the request headers."""
+    headers = _request_headers()
+    client_id = headers.get("x-cdse-client-id", "")
+    client_secret = headers.get("x-cdse-client-secret", "")
+    if not client_id or not client_secret:
+        raise RuntimeError(
+            "CDSE credentials not set. Send HTTP headers "
+            "X-CDSE-Client-Id and X-CDSE-Client-Secret."
+        )
+    return client_id, client_secret
+
+
+def _get_token() -> str:
+    client_id, client_secret = _cdse_credentials()
     client = BackendApplicationClient(client_id=client_id)
     oauth = OAuth2Session(client=client)
     token = oauth.fetch_token(
@@ -65,16 +125,15 @@ def _fetch(
     end_date: str,
     width: int = 512,
     height: int = 512,
-    data_filter_extra: Optional[dict] = None,
-    processing_options: Optional[dict] = None,
-    save_path: Optional[str] = None
+    data_filter_extra: dict | None = None,
+    processing_options: dict | None = None,
 ) -> dict:
     """
     Low-level POST to the Sentinel Hub Process API.
 
     Returns a dict with keys:
         image_b64, media_type, width, height, collection,
-        evalscript, saved_path
+        evalscript, path, size_bytes
     """
     data_filter: dict = {
         "timeRange": {
@@ -145,15 +204,18 @@ def _fetch(
     except Exception:
         pass
 
-    # Optionally save to disk
-    saved_path: Optional[str] = None
-    if save_path:
-        import pathlib
-        p = pathlib.Path(save_path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(image_bytes)
-        saved_path = str(p.resolve())
-        logger.info("Saved to %s", saved_path)
+    image_path, size_bytes = _write_image(
+        _image_file(
+            collection_type=collection_type,
+            bbox=bbox,
+            start_date=start_date,
+            end_date=end_date,
+            width=width,
+            height=height,
+        ),
+        image_bytes,
+    )
+    logger.info("Saved to %s", image_path)
 
     return {
         "image_b64": base64.b64encode(image_bytes).decode("ascii"),
@@ -162,7 +224,8 @@ def _fetch(
         "height": actual_h,
         "collection": collection_type,
         "evalscript": str(body),
-        "saved_path": saved_path,
+        "path": image_path,
+        "size_bytes": size_bytes,
     }
 
 def validate_bands(query_bands: list[str], true_bands: list[str]) -> bool:
@@ -236,20 +299,19 @@ def fetch_sentinel1_grd(
     end_date: str,
     *,
     # preset OR custom bands — one must be supplied
-    preset: Optional[str] = "vv_vh_rgb",   
-    custom_bands: Optional[list[str]] = None,  # e.g. ["VV"] or ["VV","VH"]
-    evalscript: Optional[str] = None,
+    preset: str | None = "vv_vh_rgb",
+    custom_bands: list[str] | None = None,  # e.g. ["VV"] or ["VV","VH"]
+    evalscript: str | None = None,
     # S1-specific processing options
     orthorectify: bool = True,
     back_coeff: str = "GAMMA0_ELLIPSOID",  # GAMMA0_ELLIPSOID | GAMMA0_TERRAIN | SIGMA0_ELLIPSOID
-    dem_instance: Optional[str] = None,    # e.g. "COPERNICUS_30"
-    acquisition_mode: Optional[str] = None,  # "IW" | "EW" | "SM" | "WV"
-    polarization: Optional[str] = None,      # "DV" | "DH" | "SV" | "SH"
-    orbit_direction: Optional[str] = None,   # "ASCENDING" | "DESCENDING"
-    resolution: Optional[str] = None,        # "HIGH" | "MEDIUM"
+    dem_instance: str | None = None,    # e.g. "COPERNICUS_30"
+    acquisition_mode: str | None = None,  # "IW" | "EW" | "SM" | "WV"
+    polarization: str | None = None,      # "DV" | "DH" | "SV" | "SH"
+    orbit_direction: str | None = None,   # "ASCENDING" | "DESCENDING"
+    resolution: str | None = None,        # "HIGH" | "MEDIUM"
     width: int = 512,
     height: int = 512,
-    save_path: Optional[str] = None
 ) -> dict:
     """
     Fetch a Sentinel-1 GRD image from the Sentinel Hub Process API.
@@ -323,7 +385,6 @@ def fetch_sentinel1_grd(
         height=height,
         data_filter_extra=df_extra or None,
         processing_options=proc,
-        save_path=save_path
     )
 
 
@@ -360,19 +421,18 @@ def fectch_sentinel2(
     bbox: list[float],
     start_date: str,
     end_date: str,
-    collection: Optional[str] = 'L2A',
+    collection: str | None = 'L2A',
     *,
-    preset: Optional[str] = "true_color",       
-    custom_bands: Optional[list[str]] = None,
-    evalscript: Optional[str] = None,
-    max_cloud_cover: Optional[float] = None,
+    preset: str | None = "true_color",
+    custom_bands: list[str] | None = None,
+    evalscript: str | None = None,
+    max_cloud_cover: float | None = None,
     mosaicking_order: str = "leastCC",
     harmonize_values: bool = False,
     width: int = 512,
     height: int = 512,
-    save_path: Optional[str] = None
 ) -> dict:
-    
+
     """
     Fetch a Sentinel-2 L1C/L2A images.
 
@@ -419,18 +479,17 @@ def fectch_sentinel2(
         height=height,
         data_filter_extra=df_extra,
         processing_options=proc,
-        save_path=save_path
     )
 
 
 _S3_OLCI_BANDS = ["B01","B02","B03","B04","B05","B06","B07","B08","B09","B10","B11",
           "B12","B13","B14","B15","B16","B17","B18","B19","B20","B21"]
-def _es_s3_otci(h: str = "B10", m: str = "B11", l: str = "B12") -> str:
+def _es_s3_otci(h: str = "B10", m: str = "B11", lo: str = "B12") -> str:
     return (
         "//VERSION=3\n"
-        f'function setup(){{return{{input:[{{bands:["{h}","{m}","{l}"]}}],output:{{id:"default",bands:3,sampleType:"AUTO"}}}}}}\n'
+        f'function setup(){{return{{input:[{{bands:["{h}","{m}","{lo}"]}}],output:{{id:"default",bands:3,sampleType:"AUTO"}}}}}}\n'
         "var cm=new ColorMapVisualizer([[0,[0,0,0.5]],[1,[0,0.3,0.8]],[1.8,[1,0.2,0.2]],[2.5,[1,0.9,0]],[4,[0,0.8,0.1]],[4.5,[0,0.6,0.2]],[5,[1,1,1]]]);\n"
-        f"function evaluatePixel(s){{let OTCI=(s.{l}-s.{m})/(s.{m}-s.{h});return cm.process(OTCI)}}"
+        f"function evaluatePixel(s){{let OTCI=(s.{lo}-s.{m})/(s.{m}-s.{h});return cm.process(OTCI)}}"
     )
 # def _es_s3_custom_bands(bands: list[str]) -> str:
 #     n = len(bands)
@@ -465,12 +524,11 @@ def fetch_sentinel3_olci(
     start_date: str,
     end_date: str,
     *,
-    preset: Optional[str] = "true_color",    # "otci"    
-    custom_bands: Optional[list[str]] = None,
-    evalscript: Optional[str] = None,
+    preset: str | None = "true_color",    # "otci"
+    custom_bands: list[str] | None = None,
+    evalscript: str | None = None,
     width: int = 512,
     height: int = 512,
-    save_path: Optional[str] = None
 ) -> dict:
     """
     Fetch a Sentinel-3 OLCI (Ocean and Land Colour Instrument) image.
@@ -512,7 +570,6 @@ def fetch_sentinel3_olci(
         end_date=end_date,
         width=width,
         height=height,
-        save_path=save_path
     )
 
 
@@ -557,12 +614,11 @@ def fetch_sentinel3_slstr(
     start_date: str,
     end_date: str,
     *,
-    preset: Optional[str] = "false_color", # "ndvi"       
-    custom_bands: Optional[list[str]] = None,
-    evalscript: Optional[str] = None,
+    preset: str | None = "false_color", # "ndvi"
+    custom_bands: list[str] | None = None,
+    evalscript: str | None = None,
     width: int = 512,
     height: int = 512,
-    save_path: Optional[str] = None
 ) -> dict:
     """
     Fetch a Sentinel-3 SLSTR (Sea and Land Surface Temperature Radiometer) image.
@@ -602,7 +658,6 @@ def fetch_sentinel3_slstr(
         end_date=end_date,
         width=width,
         height=height,
-        save_path=save_path
     )
 
 
@@ -632,12 +687,11 @@ def fetch_sentinel3_syn_l2(
     start_date: str,
     end_date: str,
     *,
-    preset: Optional[str] = "true_color",        # "true_color"
-    custom_bands: Optional[list[str]] = None,
-    evalscript: Optional[str] = None,
+    preset: str | None = "true_color",        # "true_color"
+    custom_bands: list[str] | None = None,
+    evalscript: str | None = None,
     width: int = 512,
     height: int = 512,
-    save_path: Optional[str] = None
 ) -> dict:
     """
     Fetch a Sentinel-3 SYN L2 (Synergy OLCI+SLSTR combined) image.
@@ -679,7 +733,6 @@ def fetch_sentinel3_syn_l2(
         end_date=end_date,
         width=width,
         height=height,
-        save_path=save_path
     )
 
 def _es_custom_bands(bands: list[str], gain: float = 2.5) -> str:
@@ -751,12 +804,11 @@ def fetch_sentinel5p_l2(
     start_date: str,
     end_date: str,
     *,
-    preset: Optional[str] = "no2",
-    custom_bands: Optional[list[str]] = None,
-    evalscript: Optional[str] = None,
+    preset: str | None = "no2",
+    custom_bands: list[str] | None = None,
+    evalscript: str | None = None,
     width: int = 512,
     height: int = 512,
-    save_path: Optional[str] = None
 ) -> dict:
     """
     Fetch a Sentinel-5P L2 trace-gas product.
@@ -801,7 +853,6 @@ def fetch_sentinel5p_l2(
         end_date=end_date,
         width=width,
         height=height,
-        save_path=save_path
     )
 
 
@@ -817,14 +868,13 @@ def fetch_landsat_ot_l1(
     start_date: str,
     end_date: str,
     *,
-    preset: Optional[str] = "true_color",        
-    custom_bands: Optional[list[str]] = None,
-    evalscript: Optional[str] = None,
-    max_cloud_cover: Optional[float] = None,
+    preset: str | None = "true_color",
+    custom_bands: list[str] | None = None,
+    evalscript: str | None = None,
+    max_cloud_cover: float | None = None,
     mosaicking_order: str = "leastCC",
     width: int = 512,
     height: int = 512,
-    save_path: Optional[str] = None
 ) -> dict:
     """
     Fetch a Landsat 8/9 OLI-TIRS L1 image (~30 m resolution).
@@ -868,7 +918,6 @@ def fetch_landsat_ot_l1(
         width=width,
         height=height,
         data_filter_extra=df_extra,
-        save_path=save_path
     )
 
 
@@ -902,13 +951,12 @@ def fetch_dem(
     start_date: str = "2020-01-01",
     end_date: str = "2020-12-31",
     *,
-    preset: Optional[str] = "elevation_grey",       
-    custom_bands: Optional[list[str]] = None,  # typically ["DEM"]
-    evalscript: Optional[str] = None,
+    preset: str | None = "elevation_grey",
+    custom_bands: list[str] | None = None,  # typically ["DEM"]
+    evalscript: str | None = None,
     dem_instance: str = "COPERNICUS_30", # COPERNICUS_30 | COPERNICUS_90 | MAPZEN
     width: int = 512,
     height: int = 512,
-    save_path: Optional[str] = None
 ) -> dict:
     """
     Fetch a Digital Elevation Model image.
@@ -960,5 +1008,4 @@ def fetch_dem(
         width=width,
         height=height,
         processing_options=proc,
-        save_path=save_path
     )

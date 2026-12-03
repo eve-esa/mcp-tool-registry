@@ -11,9 +11,10 @@ For the protocol itself (tools, resources, prompts, and the loop an agent uses w
 1. [Repository Layout](#repository-layout)
 2. [Quick Start](#quick-start)
 3. [Step-by-Step Guide](#step-by-step-guide)
-4. [Local Testing](#local-testing)
-5. [Secrets and Environment Variables](#secrets-and-environment-variables)
-6. [CI Rules and PR Checklist](#ci-rules-and-pr-checklist)
+4. [Returning Files](#returning-files)
+5. [Local Testing](#local-testing)
+6. [Secrets and Environment Variables](#secrets-and-environment-variables)
+7. [CI Rules and PR Checklist](#ci-rules-and-pr-checklist)
 
 ---
 
@@ -32,6 +33,7 @@ scripts/
     schemas/            # Official CFF 1.2.0 JSON Schema
 shared/
     Dockerfile          # Shared Dockerfile for all servers
+    eve_mcp_runtime/    # Launcher that attaches the files a tool names
 servers/
     effis/              # Example: Fire Detection server
     eve_retrieval/      # Example: EVE Retrieval server
@@ -52,8 +54,10 @@ Each server directory contains:
 | `requirements.txt` | Yes | pip dependencies with version constraints |
 | `CITATION.cff` | Yes | Authors and citation metadata in [Citation File Format](https://citation-file-format.github.io/) 1.2.0 |
 | `README.md` | No | Server docs; created or extended after merge with an Authors and Citation section from `CITATION.cff` |
+| `environment.yaml` | No | User-facing accounts: labels, links, and the header name to send |
 | `.env.template` | No | Secret placeholders; CI substitutes them at deploy time |
 | `test.py` | No (recommended) | Local test script |
+| `Dockerfile` | No | Replaces `shared/Dockerfile`; a server that returns files uses it to start the launcher |
 
 You may include additional Python modules, data files, or subdirectories — everything in your server folder is copied into the Docker image.
 
@@ -61,7 +65,7 @@ You may include additional Python modules, data files, or subdirectories — eve
 
 ## Quick Start
 
-If you want to get going fast, copy this skeleton into `servers/my-server/server.py`:
+If you want to get going fast, copy this skeleton into `servers/my_server/server.py`:
 
 ```python
 """
@@ -73,8 +77,8 @@ Tools:
     my_tool — description of the tool
 
 Usage:
-    python server.py                              # stdio transport
-    python server.py --transport http --port 8000  # HTTP transport
+    python server.py                                          # stdio transport
+    python server.py --transport streamable-http --port 8000  # HTTP transport
 
 Requirements:
     pip install "mcp[cli]>=1.2.0" httpx python-dotenv
@@ -116,8 +120,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="My Server")
     parser.add_argument(
         "--transport",
-        choices=["stdio", "http"],
-        default="http",
+        choices=["stdio", "streamable-http"],
+        default="streamable-http",
+        help="Transport type (default: streamable-http)",
     )
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
@@ -128,7 +133,7 @@ if __name__ == "__main__":
         mcp.run(transport="streamable-http")
 ```
 
-And `servers/my-server/requirements.txt`:
+And `servers/my_server/requirements.txt`:
 
 ```
 mcp[cli]>=1.2.0
@@ -136,7 +141,7 @@ httpx>=0.27.0
 python-dotenv>=1.0.0
 ```
 
-Add your attribution in `servers/my-server/CITATION.cff` (see [step 5](#5-add-citationcff-attribution)). The server README is generated from it after merge.
+Add your attribution in `servers/my_server/CITATION.cff` (see [step 5](#5-add-citationcff-attribution)). The server README is generated from it after merge.
 
 Then test locally, build Docker, and open a PR. The rest of this guide explains each piece in detail.
 
@@ -147,8 +152,10 @@ Then test locally, build Docker, and open a PR. The rest of this guide explains 
 ### 1. Create the server directory
 
 ```bash
-mkdir servers/my-server
+mkdir servers/my_server
 ```
+
+The directory name is the AgentCore runtime name. It must match `[a-zA-Z][a-zA-Z0-9_]{0,47}`: start with a letter, then only letters, digits, and underscores, at most 48 characters. A hyphen is rejected by [`CreateAgentRuntime`](https://docs.aws.amazon.com/bedrock-agentcore-control/latest/APIReference/API_CreateAgentRuntime.html). Use `name_in_satellite`, not `name-in-satellite`. CI checks this.
 
 ### 2. Write `server.py`
 
@@ -172,7 +179,7 @@ Your `server.py` must satisfy these rules (CI enforces them automatically):
   if __name__ == "__main__":
       import argparse
       parser = argparse.ArgumentParser()
-      parser.add_argument("--transport", choices=["stdio", "http"], default="http")
+      parser.add_argument("--transport", choices=["stdio", "streamable-http"], default="streamable-http")
       args = parser.parse_args()
       if args.transport == "stdio":
           mcp.run(transport="stdio")
@@ -183,6 +190,8 @@ Your `server.py` must satisfy these rules (CI enforces them automatically):
   `streamable-http` is used in production (AgentCore). `stdio` is for local testing with MCP clients like Cursor.
 
 - **Read secrets from environment variables** (`os.environ`, `os.getenv`), never hardcode them. CI scans your code for inline passwords, API keys, AWS credentials, and tokens.
+
+- **Return files through the launcher** when a tool makes a map, a chart, a CSV, or any other file. See [Returning Files](#returning-files).
 
 ### 3. Create `requirements.txt`
 
@@ -211,7 +220,40 @@ MY_API_URL=https://api.example.com
 
 Never put actual secret values in this file. See [Secrets and Environment Variables](#secrets-and-environment-variables) for how to get them added.
 
-### 5. Add `CITATION.cff` (attribution)
+### 5. Create `environment.yaml` (if a user must supply an account)
+
+This file tells the platform what to show and which name to send. It holds no secret values. Omit it when every tool works without a user account. See `servers/effis/environment.yaml` and `servers/cdse/environment.yaml`.
+
+`.env.template` puts a secret into the server image. `environment.yaml` describes an account the user provides. A server can have one file, both, or neither.
+
+```yaml
+services:
+  - id: cdse
+    label: Copernicus Data Space
+    provider: Sentinel Hub
+    url: https://dataspace.copernicus.eu/
+    tools:
+      - compute_metrics
+    credentials:
+      - header: X-CDSE-Client-Id
+        label: Copernicus client ID
+        help: OAuth client id from the Sentinel Hub dashboard.
+        url: https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings
+        secret: false
+```
+
+Rules:
+
+- `services` is a list. One entry is one upstream account. A second account is a second entry.
+- `id` is a stable slug. `label` is the name in the UI. `provider` is who issues the account. `url` is the account home.
+- `tools` lists the MCP tool names that need this account. A tool missing from every list needs no account.
+- `credentials` is the fields the user fills in. Each item has `label`, `help`, `url`, and `secret`.
+- Set `header` to the HTTP header name the server reads, such as `X-CDSE-Client-Id`.
+- `url` on a credential is the page where the user copies that value. `secret: true` means the UI masks it.
+- A child account repeats the same keys inside a nested `services` list. Header names stay unique on one server.
+- Do not put a real client id or secret in this file.
+
+### 6. Add `CITATION.cff` (attribution)
 
 Every server credits its authors in a `CITATION.cff` file written in [Citation File Format (CFF) 1.2.0](https://github.com/citation-file-format/citation-file-format/blob/1.2.0/schema-guide.md). It is plain YAML that both people and tools can read. We use it to credit you in the server README and, later, in the registry UI. See `servers/effis/CITATION.cff` for a real example.
 
@@ -235,7 +277,7 @@ authors:
 keywords:
   - earth-observation
 license: Apache-2.0
-repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/my-server
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/my_server
 ```
 
 Rules:
@@ -246,7 +288,7 @@ Rules:
 - Only keys defined by CFF are allowed. CI rejects unknown keys and badly formatted values, such as an ORCID without `https://orcid.org/`.
 - The [cffinit](https://citation-file-format.github.io/cffinit/) web form can generate the file for you.
 
-### 6. `README.md` (written for you)
+### 7. `README.md` (written for you)
 
 The README's Authors and Citation section is generated from `CITATION.cff`. You do not need to do anything: after your PR is merged, the [Sync server READMEs](.github/workflows/sync-readmes.yml) workflow writes it and commits it to `main`.
 
@@ -257,40 +299,104 @@ The README's Authors and Citation section is generated from `CITATION.cff`. You 
 To preview the result before opening your PR, run it locally (needs `pip install -r scripts/requirements.txt`):
 
 ```bash
-python scripts/citation.py servers/my-server
+python scripts/citation.py servers/my_server
 ```
 
 CI shows a warning, not an error, when the README in your PR is out of date.
 
-### 7. Write `test.py` (recommended)
+### 8. Write `test.py` (recommended)
 
 Create a test script that imports your tools and exercises them locally. See `servers/eve_retrieval/test.py` for an example.
 
-### 8. Test locally
+### 9. Test locally
 
 ```bash
 # stdio mode (for Cursor, Claude Desktop, etc.)
-cd servers/my-server
+cd servers/my_server
 python server.py --transport stdio
 
 # HTTP mode (for curl testing)
-python server.py --transport http
+python server.py --transport streamable-http
 # Then in another terminal:
 curl http://localhost:8000/mcp
 ```
 
-### 9. Test the Docker build
+### 10. Test the Docker build
 
 ```bash
 # From the repository root
-docker build -f shared/Dockerfile servers/my-server/
+docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my_server/
 ```
 
 This uses the same Dockerfile that CI uses. If it builds locally, it will build in CI.
 
-### 10. Submit your PR
+When your server folder has its own `Dockerfile`, CI and the deploy build that file instead:
+
+```bash
+docker buildx build -f servers/my_server/Dockerfile --build-context runtime=shared servers/my_server/
+```
+
+### 11. Submit your PR
 
 Create a branch, commit your server directory, and open a PR against `main`. The automated checks will run and report any issues.
+
+---
+
+## Returning Files
+
+When a tool makes a file, write it to disk and name its absolute path in the result. The shared launcher, `shared/eve_mcp_runtime`, attaches the file before the result leaves the container. EVE stores it as an artifact and shows it in the chat. `servers/effis` works this way. Section 3.5 of the [MCP Handbook](docs/mcp-handbook.ipynb) explains why.
+
+Do not return a container path from a plain `python server.py`: nothing outside the container can open it. Do not base64-encode the file into the result yourself either.
+
+1. **Write the file outside the server folder, and name it with one object.**
+
+   ```python
+   out_dir = Path(os.getenv("MY_SERVER_SAVE_DIR") or Path(tempfile.gettempdir()) / "my_server")
+   out_dir.mkdir(parents=True, exist_ok=True)
+   path = out_dir / "severity_map.png"
+   path.write_bytes(data)
+   summary["map"] = {"name": path.name, "path": str(path), "mime_type": "image/png", "bytes": len(data)}
+   return json.dumps(summary)
+   ```
+
+   A chart drawn in memory is written the same way, with `fig.savefig(path)`. The launcher skips files under the server folder, installed packages, system directories, hidden paths, and key-like names.
+
+2. **Use `fastmcp`.** The launcher loads a `fastmcp.FastMCP` instance, not `mcp.server.fastmcp.FastMCP`. Pin it in `requirements.txt`, as EFFIS does with `fastmcp==4.1.8`. Pass the container settings to `mcp.run`:
+
+   ```python
+   from fastmcp import FastMCP
+
+   mcp = FastMCP("My Server")
+
+   if __name__ == "__main__":
+       mcp.run(transport="streamable-http", host="0.0.0.0", port=8000, path="/mcp", stateless_http=True)
+   ```
+
+   CI looks for `host="0.0.0.0"`, `port=8000`, `stateless_http=True`, and `transport="streamable-http"` anywhere in `server.py`, so this passes the entrypoint check.
+
+3. **Add a `Dockerfile` that starts the launcher.** The shared image runs `python server.py`, which returns the paths and attaches nothing. Copy `shared/Dockerfile` into your server folder and end it as `servers/effis/Dockerfile` does:
+
+   ```dockerfile
+   COPY . .
+   COPY --from=runtime eve_mcp_runtime /app/eve_mcp_runtime
+
+   EXPOSE 8000
+
+   ENV PYTHONPATH=/app
+
+   CMD ["python", "-m", "eve_mcp_runtime", "server.py"]
+   ```
+
+4. **Test through the launcher.**
+
+   ```bash
+   cd servers/my_server
+   PYTHONPATH=../../shared python -m eve_mcp_runtime server.py --port 8000
+   ```
+
+   In the result, the path is now the file name. The file follows as an image block (images) or an embedded resource (any other type). `servers/effis/test_return_files.py` checks the same thing in process.
+
+5. **Stay within the limits.** The launcher attaches at most `MCP_MAX_ATTACHMENTS` files (default 100), each at most `MCP_MAX_ATTACHMENT_BYTES` (default 50 MB). A file past a limit is named in a note. EVE keeps files up to `ARTIFACT_MAX_BYTES` (default 25 MB).
 
 ---
 
@@ -303,24 +409,26 @@ If you use Cursor or Claude Desktop, add the server to your MCP client config po
 ### HTTP mode (curl)
 
 ```bash
-cd servers/my-server
-python server.py --transport http
+cd servers/my_server
+python server.py --transport streamable-http
 
 # List tools
 curl -X POST http://localhost:8000/mcp \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc": "2.0", "method": "tools/list", "id": 1}'
 
 # Call a tool
 curl -X POST http://localhost:8000/mcp \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "my_tool", "arguments": {"query": "test"}}, "id": 2}'
 ```
 
 ### Running test.py
 
 ```bash
-cd servers/my-server
+cd servers/my_server
 python test.py
 ```
 
@@ -341,18 +449,26 @@ To request new secrets, open an issue or contact a maintainer with:
 - Where to obtain the value
 - Which server needs it
 
+### User accounts (`environment.yaml`)
+
+When a person must bring their own account, describe it in `servers/<name>/environment.yaml`. The platform reads that file, shows `label` and `help`, links to `url`, and sends the value under `header`. The file is the source of those names. See [Create `environment.yaml`](#5-create-environmentyaml-if-a-user-must-supply-an-account).
+
+CDSE and EFFIS both read `X-CDSE-Client-Id` and `X-CDSE-Client-Secret` from the request. Neither server reads `CDSE_CLIENT_ID` or `CDSE_CLIENT_SECRET`.
+
 ### Per-Request Credential Headers (Proxy Mode)
 
-MCP clients can supply their own upstream API credentials via custom HTTP headers so the server acts as a proxy using the caller's own accounts. When these headers are absent (e.g. stdio transport, or headers not sent), the server falls back to server-level env vars.
+MCP clients can supply their own upstream API credentials via custom HTTP headers so the server acts as a proxy using the caller's own accounts. When these headers are absent (e.g. stdio transport, or headers not sent), most servers fall back to server-level env vars. CDSE and EFFIS do not: they read only `X-CDSE-Client-Id` and `X-CDSE-Client-Secret`.
 
 This pattern allows multiple users to share a single deployed server while each using their own API credentials.
 
-**Resolution order:** per-request headers → server env vars.
+**Resolution order:** per-request headers, then server env vars. CDSE and EFFIS stop after the headers.
 
 #### Supported headers by server
 
 | Server | Header | Purpose |
 |--------|--------|---------|
+| `cdse` | `X-CDSE-Client-Id` | Copernicus Data Space OAuth client ID |
+| `cdse` | `X-CDSE-Client-Secret` | Copernicus Data Space OAuth client secret |
 | `effis` | `X-CDSE-Client-Id` | Copernicus Data Space OAuth client ID |
 | `effis` | `X-CDSE-Client-Secret` | Copernicus Data Space OAuth client secret |
 | `eve_retrieval` | `X-EVE-Token` | EVE API key or pre-obtained access token |
@@ -365,6 +481,7 @@ curl -X POST https://<agentcore-url>/mcp \
   -H "X-CDSE-Client-Id: my-cdse-client-id" \
   -H "X-CDSE-Client-Secret: my-cdse-secret" \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"compute_metrics","arguments":{...}},"id":1}'
 ```
 
@@ -475,13 +592,13 @@ When you deploy a server with custom headers to AgentCore, you must also configu
        "serpapi": ["X-API-Key"],
        "eve_retrieval": ["X-EVE-Token"],
        # Add your server here:
-       "my-server": ["X-My-Api-Key", "X-My-Api-Secret"],
+       "my_server": ["X-My-Api-Key", "X-My-Api-Secret"],
    }
    ```
 
 2. **Or pass via CLI** when deploying:
    ```bash
-   python scripts/deploy_server.py --server-name my-server --header-allowlist "X-My-Api-Key,X-My-Api-Secret" ...
+   python scripts/deploy_server.py --server-name my_server --header-allowlist "X-My-Api-Key,X-My-Api-Secret" ...
    ```
 
 > **Note:** Header names must be valid HTTP headers (alphanumeric, hyphens, underscores) and cannot start with `x-amz-` or `x-amzn-` (except `X-Amzn-Bedrock-AgentCore-Runtime-Custom-*`). See [AWS docs](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-header-allowlist.html#runtime-header-restrictions) for restricted headers.
@@ -495,6 +612,7 @@ Every PR is validated automatically. Here is the full set of rules at a glance:
 | Rule | What CI checks |
 |------|---------------|
 | One server per PR | Changed files must touch at most one `servers/<name>/` directory |
+| Server directory name | `servers/<name>` matches `[a-zA-Z][a-zA-Z0-9_]{0,47}` (no hyphens); this is the AgentCore runtime name |
 | Required files | `server.py`, `requirements.txt`, and `CITATION.cff` must exist |
 | Citation metadata | `CITATION.cff` must be valid against the official CFF 1.2.0 schema |
 | README citation | Warning only: `README.md` generated section differs from `CITATION.cff`; it is rewritten after merge |
@@ -505,7 +623,7 @@ Every PR is validated automatically. Here is the full set of rules at a glance:
 | Env template format | `.env.template` must use `${PLACEHOLDER}` syntax for secrets |
 | File size limit | No file may exceed 5 MB |
 | Lint | `ruff` runs on the changed server directory |
-| Docker build | The image must build successfully with `shared/Dockerfile` |
+| Docker build | The image must build with `servers/<name>/Dockerfile` when it exists, otherwise with `shared/Dockerfile` |
 
 Copy this checklist into your PR description:
 
@@ -513,14 +631,17 @@ Copy this checklist into your PR description:
 ### Checklist
 
 - [ ] PR modifies only one server directory under `servers/`
+- [ ] Server directory name matches `[a-zA-Z][a-zA-Z0-9_]{0,47}` (letters, digits, underscores; no hyphens)
 - [ ] `server.py` follows the entrypoint contract (FastMCP settings + streamable-http transport)
 - [ ] `requirements.txt` exists and all dependencies have version constraints
 - [ ] `CITATION.cff` lists all authors and is valid CFF 1.2.0
 - [ ] No `.env` files, credentials, or keys committed (only `.env.template`)
 - [ ] No hardcoded secrets in source code (use `os.environ` / `os.getenv`)
 - [ ] `.env.template` uses `${PLACEHOLDER}` syntax for secrets (if applicable)
+- [ ] `environment.yaml` lists each user account, with `header`, and no secret values (if applicable)
 - [ ] No files larger than 5 MB
 - [ ] Local test passes (`python test.py` or manual curl test)
-- [ ] Docker build succeeds (`docker build -f shared/Dockerfile servers/my-server/`)
+- [ ] Docker build succeeds (`docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my_server/`, or `-f servers/my_server/Dockerfile` when the server has one)
+- [ ] If a tool makes files, it names their absolute paths and the server starts through `eve_mcp_runtime`
 - [ ] If server uses credential headers, added header allowlist to `scripts/deploy_server.py`
 ```

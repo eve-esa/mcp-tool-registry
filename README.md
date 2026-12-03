@@ -32,12 +32,12 @@ Anyone building EO agents can run these servers locally or contribute a new one.
 | Server | What it does | Tools | Credentials |
 |---|---|---|---|
 | [`cdse`](servers/cdse) | Sentinel-1, -2, -3, -5P, Landsat and DEM imagery from the Copernicus Data Space Ecosystem (Sentinel Hub) | `fetch_sentinel1_grd`, `fetch_sentinel2`, `fetch_sentinel3_olci`, `fetch_sentinel3_slstr`, `fetch_sentinel3_syn_l2`, `fetch_sentinel5p_l2`, `fetch_landsat_ot_l1`, `fetch_dem` | CDSE client |
-| [`effis`](servers/effis) | Burnt areas from EFFIS and Sentinel-2 burn metrics (NDVI, NBR, BAIS2) | `geocode_place`, `get_effis_burnt_areas`, `compute_metrics` | CDSE client |
+| [`effis`](servers/effis) | Burnt areas from EFFIS and Sentinel-2 burn metrics (NDVI, NBR, BAIS2) | `geocode_place`, `get_effis_burnt_areas`, `compute_metrics` | CDSE headers |
 | [`eodashboard`](servers/eodashboard) | ESA / NASA / JAXA EO Dashboard narratives and indicators, resolved to STAC items | `list_narratives`, `search_narratives`, `get_narrative_content`, `list_themes`, `get_narrative_indicators`, `search_collections`, `get_collection_items`, `find_narratives_for_indicator` | none |
 | [`eotdl`](servers/eotdl) | Search datasets, models and pipelines on the EO Training Data Lab | `eotdl_search` | none |
 | [`esa_moocs`](servers/esa_moocs) | Semantic search over ESA Earth Observation MOOC transcripts | `search_moocs` | none |
 | [`eve_retrieval`](servers/eve_retrieval) | Retrieval over the EVE document collections | `retrieve` | EVE token |
-| [`gdacs`](servers/gdacs) | Ongoing and recent natural disasters worldwide (GDACS, UN / EC) | `search_gdacs_events` | none |
+| [`gdacs`](servers/gdacs) | Current and past natural disasters worldwide (GDACS, UN / EC) | `search_gdacs_events` | none |
 | [`geocode`](servers/geocode) | Forward and reverse geocoding with OpenStreetMap Nominatim | `geocode_place`, `reverse_geocode_place` | none |
 | [`serpapi`](servers/serpapi) | Web search through SerpAPI | `search_google` | SerpAPI key |
 | [`trallie`](servers/trallie) | Structured data extraction from documents with an LLM | `extract_data` | Groq API key |
@@ -84,7 +84,7 @@ New EO tools are welcome. In short:
 1. Create `servers/<your-server>/` with a FastMCP `server.py` and a pinned `requirements.txt`.
 2. Add a `CITATION.cff` with your name, affiliation and GitHub handle. After merge, the server README is written from it.
 3. Add a `.env.template` if the server needs secrets, and a `test.py`.
-4. Run it locally and build it with `docker build -f shared/Dockerfile servers/<your-server>/`.
+4. Run it locally and build it with `docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/<your-server>/`.
 5. Open a pull request against `main`, one server per PR.
 
 CI checks the folder structure, the entrypoint contract, pinned versions, a valid `CITATION.cff`, secrets and file sizes, then runs `ruff` and a Docker build.
