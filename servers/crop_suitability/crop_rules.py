@@ -18,7 +18,7 @@ SRC_FAO_WATER = "FAO Irrigation Water Management Training Manual 3 (Brouwer & He
 SRC_ECOCROP = "FAO ECOCROP database: optimal / absolute temperature range (approx.)"
 SRC_SYS = "FAO land evaluation crop requirements (after Sys et al., 1993): slope limits"
 SRC_XIAO = "Xiao et al. (2005), Remote Sensing of Environment 95: flooding when LSWI + 0.05 >= vegetation index"
-SRC_HEURISTIC = "Screening heuristic used by this tool (verify with EVE retrieval)"
+SRC_HEURISTIC = "Screening heuristic used by this tool"
 
 # growing_months are for the northern hemisphere; they are shifted 6 months south of the equator.
 CROPS: dict[str, dict[str, Any]] = {

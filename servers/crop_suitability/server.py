@@ -54,7 +54,6 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 mcp = FastMCP("Crop Suitability", host="0.0.0.0", port=8000, stateless_http=True)
 
 Period = Literal["season", "month", "year", "custom"]
-RAG_COLLECTIONS = ["Wiley AI Gateway", "Wikipedia EO"]
 
 
 def _error(error_type: str, error: str, **extra) -> str:
@@ -144,7 +143,6 @@ async def plan_crop_analysis(
 
     Args:
         bbox: Area as "west,south,east,north" in degrees (max ~400 km²), e.g. "8.30,45.28,8.42,45.36".
-              Use a geocoding tool first if the user gave a place name.
         start_date: First day, YYYY-MM-DD (default: 1 January three years ago). Sentinel-2 starts 2017.
         end_date: Last day, YYYY-MM-DD (default: today).
         crop: Crop the user wants to assess (e.g. "rice"). Leave empty to detect it from WorldCereal.
@@ -191,7 +189,6 @@ async def plan_crop_analysis(
                     {"id": "landcover_crops", "tool": "get_crop_landcover", "default": True, "est_seconds": 20},
                     {"id": "terrain", "tool": "get_terrain", "default": False, "est_seconds": 10},
                     {"id": "suitability", "tool": "assess_crop_suitability", "default": True, "est_seconds": round(30 + 0.5 * n)},
-                    {"id": "literature", "tool": "retrieve (EVE retrieval server)", "default": True, "est_seconds": 15},
                 ],
                 "indices": {name: desc for name, (_, _, desc) in sentinel2.INDICES.items()},
                 "default_indices": ["ndvi", "ndmi"] + (["ndwi"] if "rice" in str(detection.get("crop") or crop or "").lower() else []),
@@ -434,9 +431,8 @@ async def assess_crop_suitability(
     drought frequency and the rice flooding signal. Each criterion reports pass / warn / fail,
     its value, threshold and source.
 
-    This is a screening from past observations, not a yield forecast. Back the result
-    with literature: call the EVE `retrieve` tool with the arguments in `retrieve_calls`, and cite
-    only the `citationLine` values it returns.
+    This is a screening from past observations, not a yield forecast.
+    Slow: it reads up to 3 years of Sentinel-2 scenes, so a call takes about 30 s to 2 minutes.
     Show the user `criteria_table_markdown` as is: it lists every criterion, including warnings.
 
     Args:
@@ -450,7 +446,7 @@ async def assess_crop_suitability(
     Returns:
         JSON with verdict (likely_suitable | marginal_at_risk | unlikely_suitable |
         insufficient_data), score 0-1, confidence, per-criterion results, a markdown
-        criteria table, caveats and retrieve_calls.
+        criteria table and caveats.
     """
 
     async def body():
@@ -474,7 +470,6 @@ async def assess_crop_suitability(
             files["weather"] = charts.weather_chart(
                 _tag(box, start, end, "season", "assess-wx"), rows, f"Weather per season, ({lon:.3f}, {lat:.3f})"
             )
-        place = f"lat {lat:.2f}, lon {lon:.2f}"
         return {
             "ok": True,
             "bbox": _fmt_bbox(box),
@@ -483,15 +478,6 @@ async def assess_crop_suitability(
             "criteria_table_markdown": crop_rules.criteria_table(result["criteria"]),
             "files": files,
             "missing_evidence": missing,
-            # Arguments for the EVE `retrieve` tool: it rejects calls without public_collections.
-            "retrieve_calls": [
-                {"query": q, "k": 4, "public_collections": RAG_COLLECTIONS}
-                for q in (
-                    f"{result['crop']} water requirements and drought sensitivity during the growing season",
-                    f"NDVI and NDMI (LSWI) of healthy versus drought-stressed {result['crop']} from Sentinel-2",
-                    f"drought impact on {result['crop']} yield near {place}",
-                )
-            ],
         }
 
     return await _run(body)
@@ -514,6 +500,7 @@ async def compare_areas(
     how often growing seasons were dry since ~10 years before start_date, the driest
     growing season in the period, and how much peak NDVI and NDMI dropped in that season.
     Areas are ranked by suitability score (ties broken by lower drought impact).
+    Slow: it runs the full screening for every area, so it can take several minutes.
 
     Show the user `comparison_table_markdown` as is, then the ranking and the most
     drought-affected area. Use the same crop for all areas.
@@ -612,13 +599,6 @@ async def compare_areas(
             "caveats": [
                 "A screening from past observations, not a yield forecast.",
                 "Weather is one ERA5 grid cell (~10 km) per area: areas closer than ~10 km share the same weather.",
-            ],
-            "retrieve_calls": [
-                {
-                    "query": f"drought impact on {crop} yield and regional differences in drought vulnerability",
-                    "k": 4,
-                    "public_collections": RAG_COLLECTIONS,
-                }
             ],
         }
         if make_chart:
