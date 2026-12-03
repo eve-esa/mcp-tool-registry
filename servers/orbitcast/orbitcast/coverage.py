@@ -12,7 +12,7 @@ from typing import Any
 
 from shapely.ops import unary_union
 
-from .catalog import ACTIVE, SENSORS, available_utc, mission_satellites
+from .catalog import ACTIVE, SENSORS, available_utc, select_satellites
 from .config import CONF_COLORS, MAX_COVERAGE_DAYS, MAX_REGION_KM2
 from .files import save_outputs
 from .forecast import window
@@ -46,13 +46,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
                          + ("with a region." if region_geom is not None
                             else "without a region: pass a region for longer."))
     window_start, window_end = window(start, "", 1, days)
-    if satellite_names:
-        selected_satellites = [sat_name.upper().strip() for sat_name in satellite_names]
-        unknown_satellites = [sat_name for sat_name in selected_satellites if sat_name not in ACTIVE]
-        if unknown_satellites:
-            raise ValueError(f"Unknown satellites {unknown_satellites}. Use one of {sorted(ACTIVE)}.")
-    else:
-        _, selected_satellites = mission_satellites(missions)
+    _, selected_satellites = select_satellites(missions, satellite_names)
 
     # Each footprint is a (geometry, properties) pair.
     footprints, warnings, plan_horizons, plan_files = [], [], {}, []

@@ -21,7 +21,7 @@ import shapely.geometry
 from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 
-from .catalog import mission_satellites
+from .catalog import select_satellites
 from .config import CONF_COLORS
 from .files import save_outputs
 from .forecast import forecast
@@ -59,8 +59,8 @@ def region_box(aoi_geom: BaseGeometry, min_pad_deg: float = 4.0) -> Polygon:
 
 
 def forecast_with_footprints(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
-                             max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0
-                             ) -> tuple[dict[str, Any], BaseGeometry,
+                             max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0,
+                             satellite_names: list[str] | None = None) -> tuple[dict[str, Any], BaseGeometry,
                                         list[tuple[dict[str, Any], BaseGeometry | None, str]]]:
     """
     Run the forecast and attach a footprint polygon to each pass in its timeline.
@@ -70,13 +70,13 @@ def forecast_with_footprints(aoi: str, start: str = "", end: str = "", missions:
     Returns (forecast, AOI geometry, [(pass, footprint or None, footprint source)]).
 
     Args:
-        aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days: as in forecast().
+        aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days, satellite_names: as in forecast().
     """
 
-    forecast_result = forecast(aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days)
+    forecast_result = forecast(aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days, satellite_names)
     aoi_geom = parse_aoi(aoi)
     window_start, window_end = parse_time(forecast_result["window"][0]), parse_time(forecast_result["window"][1])
-    selected_missions, satellite_names = mission_satellites(missions)
+    selected_missions, satellite_names = select_satellites(missions, satellite_names)
     predicted_passes, _, _ = predict_geometric(aoi_geom, window_start, window_end, satellite_names, 1.0,
                                                include_unusable=True, footprints=True)
     planned_datatakes: list[dict[str, Any]] = []
@@ -153,7 +153,8 @@ def feature(geom: BaseGeometry, properties: dict[str, Any], decimals: int = 5) -
 
 
 def forecast_geojson(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
-                     max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0) -> dict[str, Any]:
+                     max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0,
+                     satellite_names: list[str] | None = None) -> dict[str, Any]:
     """
     Build the forecast FeatureCollection: the AOI outline plus one clipped footprint per upcoming image.
 
@@ -161,11 +162,11 @@ def forecast_geojson(aoi: str, start: str = "", end: str = "", missions: list[st
     Window, warnings and data sources go in the top-level "orbitcast" member.
 
     Args:
-        aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days: as in forecast().
+        aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days, satellite_names: as in forecast().
     """
 
     forecast_result, aoi_geom, passes = forecast_with_footprints(aoi, start, end, missions, max_cloud_pct,
-                                                                 min_coverage_pct, days)
+                                                                 min_coverage_pct, days, satellite_names)
     clip_box = region_box(aoi_geom)
     features = [feature(aoi_geom, {"role": "aoi", "label": "Area of interest", "stroke": "#000000",
                                    "stroke-width": 2.5, "fill-opacity": 0})]
@@ -201,7 +202,7 @@ def forecast_geojson(aoi: str, start: str = "", end: str = "", missions: list[st
 
 def export_forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
                     max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, filename: str = "",
-                    days: float = 0) -> dict[str, Any]:
+                    days: float = 0, satellite_names: list[str] | None = None) -> dict[str, Any]:
     """
     Write the forecast footprints to a GeoJSON file and a PNG preview (export_forecast_geojson tool).
 
@@ -209,11 +210,11 @@ def export_forecast(aoi: str, start: str = "", end: str = "", missions: list[str
     how to read the colours.
 
     Args:
-        aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days: as in forecast().
+        aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days, satellite_names: as in forecast().
         filename: optional file name; a unique suffix is always added.
     """
 
-    geojson = forecast_geojson(aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days)
+    geojson = forecast_geojson(aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days, satellite_names)
     images = [feat["properties"] for feat in geojson["features"] if feat["properties"]["role"] == "tasked_image"]
     window_start, window_end = (value[:16].replace("T", " ") for value in geojson["orbitcast"]["window_utc"])
     files = save_outputs(geojson, filename, "orbitcast_forecast",

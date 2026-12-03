@@ -1,7 +1,7 @@
 # OrbitCast MCP Server
 
 OrbitCast predicts **future** Earth-observation images. For an area and time window, it says when Sentinel-1,
-Sentinel-2 or Landsat 8/9 will image it, whether ESA's published plan confirms the image,
+Sentinel-2, Landsat 8/9 (or any satellite you define in the call) will image it, whether ESA's published plan confirms the image,
 whether an optical image is likely to be cloud-free, and when the product can be downloaded. The other EO servers
 (`cdse`, `effis`, ...) search images that already exist; OrbitCast answers *when will the image exist?*
 
@@ -31,11 +31,26 @@ whether an optical image is likely to be cloud-free, and when the product can be
 | `next_revisit_after` | Next acquisitions with the same geometry as a reference one |
 | `export_forecast_geojson` | Footprints of the upcoming images as a styled GeoJSON file + PNG preview |
 | `sync_acquisition_plans` | Downloads ESA's plans in advance and reports how far ahead each one goes |
-| `list_eo_satellites` | View the satellite catalogue |
+| `list_eo_satellites` | View the built-in satellite catalogue |
 
 **Inputs:** `aoi` is `min_lon,min_lat,max_lon,max_lat`, a `lon,lat` point (10 km box) or a GeoJSON geometry. The
 window is `start`/`end` (ISO UTC) or `days=N`. Past dates are rejected. Errors come back as `{"error": "..."}` so
 the agent can correct its call.
+
+**Other satellites:** `forecast_observations`, `predict_passes`, `observed_areas` and `export_forecast_geojson`
+take `satellites`, which overrides `missions`; `next_revisit_after` takes `satellite`. Each entry is a catalogue
+name or an object that defines a satellite for that call only, so nothing is stored on the server:
+
+```json
+"satellites": ["SENTINEL-1C",
+               {"name": "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270, "descending_only": true,
+                "repeat_days": 27, "sensor": "OLCI"}]
+```
+
+The orbit comes from `norad_id` (CelesTrak) or `tle_line1`/`tle_line2`. The swath is `swath_km` (centred on the
+track) or `near_km`/`far_km` (side-looking sensors). Optional: `optical` (default true), `descending_only`,
+`repeat_days`, `latency_h` (default 24), `sensor`, `mission`. These satellites have no ESA plan, so their results
+are `geometric`.
 
 ## Output files
 
@@ -91,7 +106,7 @@ Shortened response (illustrative values):
 | Confidence | Meaning |
 |---|---|
 | `planned` | ESA's plan has a data take over the area at that time (Sentinel-1/2) |
-| `geometric` | The satellite can image the area, but there is no plan to confirm it: beyond ESA's plan horizon, or Landsat |
+| `geometric` | The satellite can image the area, but there is no plan to confirm it: beyond ESA's plan horizon, or Landsat / satellites defined in the call |
 | `likely_usable` | Optical pass with forecast cloud ≤ `max_cloud_pct` (default 30 %) |
 | `cloudy` | Optical pass with forecast cloud > `max_cloud_pct` |
 
@@ -132,7 +147,7 @@ The cache falls back to the system temp dir if the default is not writable.
 ## Limitations
 
 - ESA's plans reach a few days to ~2 weeks ahead; beyond that, results are `geometric` (possible, not confirmed).
-- Landsat has no published plan, so it is never `planned`.
+- Landsat and satellites defined in a call have no published plan, so they are never `planned`.
 - The PNG preview has no basemap: footprints and the area of interest on a lon/lat grid. Use the GeoJSON for a map.
 - Cloud forecasts are only reliable a few days ahead (Open-Meteo goes up to 16 days).
 - Swaths are modelled per sensor (S1 IW 343–617 km right of track, S2 ±145 km, Landsat ±92.5 km). Real footprints

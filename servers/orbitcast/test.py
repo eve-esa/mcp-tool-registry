@@ -6,7 +6,7 @@ the MCP protocol (in-memory client, no port) against the live data sources (Cele
 Open-Meteo), so a pass means the whole chain works: tool registration, catalogue, orbit prediction,
 ESA plans, clouds and file output.
 
-What is checked (14 checks):
+What is checked (20 checks):
     Tools        all tools in server.TOOLS are exposed over MCP
     Catalogue    Sentinels are discovered from ESA's plan pages
     Forecast     a 7-day forecast for Valencia has a timeline, every image has a download time, labels are the
@@ -15,6 +15,8 @@ What is checked (14 checks):
     Files        export_forecast_geojson lists a GeoJSON and a PNG under "files", both inside the output folder
                  even with a '../' file name
     Coverage     observed_areas returns coverage per mission for a region (Iberian Peninsula, 1 day) and its files
+    Call sats    a satellite defined in the call (Sentinel-3A by NORAD id) is forecast next to a catalogue one,
+                 gives revisits, is gone after the call, and invalid definitions return an error
 
 Takes about a minute the first time (plan downloads), a few seconds after that. Output files go to a temp dir.
 Exit code 0 = all checks passed, 1 = at least one failed.
@@ -106,6 +108,31 @@ async def main():
         check("observed_areas gives coverage per mission", bool(oa.get("coverage")), oa.get("error", ""))
         check("observed_areas lists a GeoJSON and a PNG", files_ok(oa, "application/geo+json", "image/png"),
               oa.get("files"))
+
+        # Satellite defined in the call (Sentinel-3A), mixed with a catalogue name
+        s3 = {"name": "SENTINEL-3A-TEST", "norad_id": 41335, "swath_km": 1270, "descending_only": True,
+              "repeat_days": 27, "sensor": "OLCI"}
+        fc3 = await call("forecast_observations", aoi=VALENCIA, days=3, satellites=[s3, "SENTINEL-1C"])
+        sats3 = {p["satellite"] for p in fc3.get("timeline", [])}
+        check("call satellite is forecast with a catalogue one", {"SENTINEL-3A-TEST", "SENTINEL-1C"} <= sats3,
+              fc3.get("error") or sorted(sats3))
+        check("call satellite is geometric only", {p["confidence"] for p in fc3.get("timeline", [])
+                                                   if p["satellite"] == "SENTINEL-3A-TEST"}
+              <= {"geometric", "likely_usable", "cloudy"})
+        rv = await call("next_revisit_after", satellite=s3, reference_time_utc="2026-11-01T10:00:00Z", aoi=VALENCIA)
+        check("call satellite gives revisits", rv.get("repeat_days") == 27 and bool(rv.get("revisits")),
+              rv.get("error", ""))
+
+        # Nothing is stored: the next call does not know it
+        cat2 = await call("list_eo_satellites")
+        check("call satellite is gone after the call",
+              "SENTINEL-3A-TEST" not in {r["satellite"] for r in cat2["satellites"]})
+        err = await call("predict_passes", aoi=VALENCIA, days=1, satellites=["SENTINEL-3A-TEST"])
+        check("call satellite name alone -> unknown", "Unknown satellites" in err.get("error", ""))
+
+        # Invalid definitions return an error
+        bad = await call("forecast_observations", aoi=VALENCIA, days=1, satellites=[{"name": "X", "norad_id": 41335}])
+        check("definition without swath -> error", "swath_km" in bad.get("error", ""), bad.get("error", "")[:60])
 
     print(f"\n{'ALL PASSED' if not FAILED else f'{len(FAILED)} FAILED: {FAILED}'}")
     return 1 if FAILED else 0

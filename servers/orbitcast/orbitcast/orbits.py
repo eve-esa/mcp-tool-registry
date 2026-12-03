@@ -4,6 +4,8 @@ can image the area, but no acquisition is confirmed.
 
     load_tles                        orbital elements (TLE) from CelesTrak, cached 6 h in CACHE/tles.json
                                      (stale copy used if CelesTrak is down)
+    fetch_tle_by_norad               TLE of one satellite by NORAD id, for satellites defined in a call: from
+                                     the load_tles() set if there, else CelesTrak (cached 6 h in memory)
     satellites                       TLEs -> skyfield EarthSatellite objects for the catalogue
     predict_geometric                overpasses of an AOI: SGP4 positions (60 s screening, 10 s refinement), swath
                                      polygon from the sensor model, % of the AOI covered; optical night and
@@ -11,6 +13,7 @@ can image the area, but no acquisition is confirmed.
     ground_strips                    swath strips over a whole window, for the coverage (reverse) query
 """
 
+import contextlib
 import datetime as dt
 import json
 import time
@@ -23,7 +26,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 from skyfield.api import EarthSatellite, load, wgs84
 
-from .catalog import ACTIVE, LATENCY_H, SENSORS, available_utc
+from .catalog import ACTIVE, LATENCY_H, SENSORS, available_utc, call_tles
 from .config import CACHE, MAX_HORIZON_DAYS, UA
 from .geo import (
     UTC,
@@ -62,6 +65,42 @@ def _parse_tle_text(text: str) -> dict[str, tuple[str, str]]:
         if lines[i + 1].startswith("1 ") and lines[i + 2].startswith("2 "):
             tles[lines[i].strip().upper()] = (lines[i + 1], lines[i + 2])
     return tles
+
+
+_NORAD_TLES: dict[int, tuple[float, tuple[str, str, str]]] = {}  # NORAD id -> (fetch time, TLE), in memory
+
+
+def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
+    """
+    Current TLE of one satellite: (CelesTrak name, line1, line2).
+
+    Looks first in the Sentinel/Landsat TLEs of load_tles() (line 1 carries the NORAD id), then asks CelesTrak;
+    CelesTrak answers are cached 6 h in memory. ValueError if no TLE can be found for that id.
+
+    Args:
+        norad_id: NORAD catalogue id of the satellite.
+    """
+    with contextlib.suppress(Exception):  # no group TLEs available: ask CelesTrak below
+        for sat_name, (line1, line2) in load_tles()[0].items():
+            if line1[2:7].strip() == str(norad_id):
+                return sat_name, line1, line2
+    cached = _NORAD_TLES.get(norad_id)
+    if cached and time.time() - cached[0] < TLE_CACHE_TTL_S:
+        return cached[1]
+    try:
+        with httpx.Client(timeout=20, headers=UA) as http:
+            response = http.get(CELESTRAK_GP, params={"CATNR": int(norad_id), "FORMAT": "tle"})
+        response.raise_for_status()
+    except httpx.HTTPError as ex:
+        raise ValueError(f"CelesTrak is unreachable for NORAD id {norad_id} ({type(ex).__name__}). Try again later, "
+                         "or pass tle_line1/tle_line2.") from ex
+    found = _parse_tle_text(response.text)
+    if not found:
+        raise ValueError(f"CelesTrak has no current orbit data (TLE) for NORAD id {norad_id}. Check the id at "
+                         "https://celestrak.org/satcat/search.php, or pass tle_line1/tle_line2.")
+    celestrak_name, (line1, line2) = next(iter(found.items()))
+    _NORAD_TLES[norad_id] = (time.time(), (celestrak_name, line1, line2))
+    return celestrak_name, line1, line2
 
 
 def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
@@ -117,6 +156,7 @@ def satellites(names: list[str] | None = None) -> tuple[dict[str, EarthSatellite
         names: only these satellites; default the whole catalogue.
     """
     tles, provenance = load_tles()
+    tles = {**tles, **call_tles()}  # satellites defined in the current call
     orbits = {sat_name: EarthSatellite(line1, line2, sat_name, TS)
               for sat_name, (line1, line2) in tles.items() if sat_name in ACTIVE}
     without_orbit = sorted(sat_name for sat_name in ACTIVE if sat_name not in orbits)
@@ -275,7 +315,7 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
     passes.sort(key=lambda overpass: overpass["time_utc"])
     provenance = {**provenance, "propagator": f"SGP4 (skyfield {skyfield.__version__})",
                   "availability_model": {"rule": "expected_available_utc = acquisition + typical latency (hours)",
-                                         "latency_h": LATENCY_H},
+                                         "latency_h": dict(LATENCY_H)},
                   "swath_km": {mission: [round(model["near_km"]), round(model["far_km"])]
                                for mission, model in SENSORS.items()}}
     return passes, skipped, provenance

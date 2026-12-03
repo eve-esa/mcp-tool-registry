@@ -4,8 +4,8 @@ type: software
 title: OrbitCast MCP Server
 abstract: >-
   MCP server that forecasts future Earth-observation acquisitions. It predicts
-  when Sentinel-1, Sentinel-2 or Landsat 8/9 will
-  image an area, whether ESA's published acquisition plan confirms the image,
+  when Sentinel-1, Sentinel-2, Landsat 8/9 or any satellite defined in the
+  request will image an area, whether ESA's published acquisition plan confirms the image,
   whether an optical image is likely to be cloud-free, when the product can be
   downloaded, and which areas will be imaged in a time window. It uses open
   data only: CelesTrak orbital elements propagated with SGP4, ESA Sentinel-1

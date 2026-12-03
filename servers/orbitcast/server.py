@@ -5,7 +5,9 @@ Forecasts future Earth-observation acquisitions: when a satellite will image an 
 it, whether an optical image will be clear, when it can be downloaded, and which areas will be imaged in a time
 window.
 
-Sentinel-1/2 are discovered from ESA's plans and Landsat 8/9 is built in.
+Sentinel-1/2 are discovered from ESA's plans and Landsat 8/9 is built in. Any other satellite can be defined in
+the `satellites` argument of a call (orbit by NORAD id or TLE, plus its swath); it is used for that call only and
+nothing is stored.
 
 This file is the MCP interface only. One function per tool, with the docstring the model reads. The rest
 is in the orbitcast/ folder.
@@ -49,6 +51,7 @@ import sys
 
 from fastmcp import FastMCP
 from orbitcast import catalog, coverage, forecast, geojson
+from pydantic import BaseModel, Field
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("orbitcast-mcp")
@@ -59,17 +62,46 @@ INSTRUCTIONS = (
     "satellite will image an area (forecast_observations), which areas will be imaged in a time window "
     "(observed_areas), and when each image can be downloaded. Every result has a confidence label: planned "
     "(in ESA's plan), geometric (not confirmed), likely_usable / cloudy (optical only). Use days=N for 'the next N "
-    "days'; do not guess dates. Open data: CelesTrak, ESA, Open-Meteo."
+    "days'; do not guess dates. Other satellites can be defined per call in the satellites argument. Open data: "
+    "CelesTrak, ESA, Open-Meteo."
 )
 
 mcp = FastMCP("OrbitCast", instructions=INSTRUCTIONS)
 
 
-def _run(fn, *args, **kwargs) -> str:
-    """Refresh the satellite catalogue, run the tool and return its result (or the error) as JSON."""
+class SatelliteSpec(BaseModel):
+    """A satellite that is not in the catalogue, defined for this call only. Its results are 'geometric'."""
+
+    name: str = Field(description='Name to report it under, e.g. "SENTINEL-3A".')
+    norad_id: int = Field(0, description="NORAD catalogue number; the orbit (TLE) is fetched from CelesTrak.")
+    tle_line1: str = Field("", description="Instead of norad_id: first TLE line (then also tle_line2).")
+    tle_line2: str = Field("", description="Second TLE line.")
+    swath_km: float = Field(0.0, description="Full swath width in km, centred on the ground track.")
+    near_km: float | None = Field(None, description="Side-looking sensors (SAR), instead of swath_km: near edge, "
+                                                   "km from the track, positive = right of the flight direction.")
+    far_km: float | None = Field(None, description="Far edge, km from the track (larger than near_km).")
+    optical: bool = Field(True, description="True for optical (daylight only, cloud forecast); false for radar.")
+    descending_only: bool = Field(False, description="True if it images only on the descending pass.")
+    repeat_days: float = Field(0.0, description="Exact repeat cycle in days, for next_revisit_after (0 = unknown).")
+    latency_h: float = Field(24.0, description="Typical hours from acquisition to download.")
+    sensor: str = Field("", description='Optional sensor name, e.g. "OLCI".')
+    mission: str = Field("", description="Optional mission name grouping satellites (default: the satellite name).")
+
+
+def _run(fn, *args, satellites: list[str | SatelliteSpec] | None = None, **kwargs) -> str:
+    """
+    Refresh the satellite catalogue, run the tool and return its result (or the error) as JSON.
+
+    Satellites defined as objects in `satellites` exist only while this call runs; all the names are passed to
+    `fn` as satellite_names.
+    """
     try:
         catalog.refresh_catalog()
-        return json.dumps(fn(*args, **kwargs))
+        entries = [entry if isinstance(entry, str) else entry.model_dump() for entry in satellites or []]
+        with catalog.call_satellites(entries) as satellite_names:
+            if satellite_names is not None:
+                kwargs["satellite_names"] = satellite_names
+            return json.dumps(fn(*args, **kwargs))
     except Exception as ex:  # Every failure is reported to the model as data
         logger.info("%s failed: %s", getattr(fn, "__name__", fn), ex)
         return json.dumps({"error": str(ex)})
@@ -77,7 +109,8 @@ def _run(fn, *args, **kwargs) -> str:
 
 @mcp.tool()
 def forecast_observations(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
-                          max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: int = 0) -> str:
+                          max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: int = 0,
+                          satellites: list[str | SatelliteSpec] | None = None) -> str:
     """
     Ranked timeline of upcoming satellite observations of an area: the main tool for questions like
     'when will Sentinel-1 next see this flood?' or 'will I get a clear Sentinel-2 image before Friday?'.
@@ -101,16 +134,20 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", missions: li
         end: ISO-8601 UTC end; default start + 10 days (max 30). Prefer days=N.
         days: length of the window from start, e.g. 7 for 'the next 7 days' (used when end is empty).
         missions: any of "S1", "S2", "LANDSAT"; default ["S1", "S2", "LANDSAT"].
+        satellites: optional, overrides missions. Each entry is a catalogue name, e.g. "SENTINEL-1C", or a
+            satellite object for one not in the catalogue (e.g. Sentinel-3A: {"name": "SENTINEL-3A",
+            "norad_id": 41335, "swath_km": 1270, "repeat_days": 27}). Objects last for this call only.
         max_cloud_pct: cloud threshold for 'likely_usable' on optical passes (default 30); ignored for SAR.
         min_coverage_pct: ignore passes covering less of the area (default 20).
     """
 
-    return _run(forecast.forecast, aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days)
+    return _run(forecast.forecast, aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days,
+                satellites=satellites)
 
 
 @mcp.tool()
 def observed_areas(region: str = "", start: str = "", days: float = 1.0, missions: list[str] | None = None,
-                   satellites: list[str] | None = None, filename: str = "") -> str:
+                   satellites: list[str | SatelliteSpec] | None = None, filename: str = "") -> str:
     """
     Which areas will be imaged in a time window: the reverse of forecast_observations. Use it for questions
     like 'what will Sentinel-1 image over Spain tomorrow?' or 'how much of my region gets an image this week?'.
@@ -130,14 +167,16 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         start: ISO-8601 UTC start. Leave empty for now (past dates are rejected).
         days: window length, e.g. 1 for 'tomorrow/next 24 h', 7 for 'this week' (max 10 with a region).
         missions: any of "S1", "S2", "LANDSAT". Default ["S1", "S2", "LANDSAT"].
-        satellites: optional subset, e.g. ["SENTINEL-1C"]; overrides missions.
+        satellites: optional, overrides missions. Each entry is a catalogue name, e.g. "SENTINEL-1C", or a
+            satellite object for one not in the catalogue (e.g. Sentinel-3A: {"name": "SENTINEL-3A",
+            "norad_id": 41335, "swath_km": 1270, "repeat_days": 27}). Objects last for this call only.
         filename: optional file name; a unique suffix is always added.
     """
-    return _run(coverage.observed_areas, region, start, days, missions, satellites, filename)
+    return _run(coverage.observed_areas, region, start, days, missions, filename=filename, satellites=satellites)
 
 
 @mcp.tool()
-def predict_passes(aoi: str, start: str = "", end: str = "", satellites: list[str] | None = None,
+def predict_passes(aoi: str, start: str = "", end: str = "", satellites: list[str | SatelliteSpec] | None = None,
                    min_coverage_pct: float = 10.0, days: int = 0) -> str:
     """
     Predict when satellites fly over an area, from public orbit data (TLE + SGP4) and each sensor's swath.
@@ -152,10 +191,13 @@ def predict_passes(aoi: str, start: str = "", end: str = "", satellites: list[st
         start: ISO-8601 UTC start; leave empty for now (past dates are rejected).
         end: ISO-8601 UTC end; default start + 7 days (max 30 days). Prefer days=N.
         days: length of the window from start, e.g. 7 for 'the next 7 days' (used when end is empty).
-        satellites: e.g. ["SENTINEL-1C", "SENTINEL-2B"]; default every satellite in the catalogue.
+        satellites: default every satellite in the catalogue. Each entry is a catalogue name, e.g.
+            "SENTINEL-1C", or a satellite object for one not in the catalogue (e.g. Sentinel-3A: {"name":
+            "SENTINEL-3A", "norad_id": 41335, "swath_km": 1270, "repeat_days": 27}). Objects last for this call only.
         min_coverage_pct: drop passes covering less of the area than this (default 10).
     """
-    return _run(forecast.passes, aoi, start, end, satellites, min_coverage_pct, days)
+    return _run(forecast.passes, aoi, start, end, min_coverage_pct=min_coverage_pct, days=days,
+                satellites=satellites)
 
 
 @mcp.tool()
@@ -179,26 +221,31 @@ def get_acquisition_plan(mission: str, aoi: str, start: str = "", end: str = "",
 
 
 @mcp.tool()
-def next_revisit_after(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) -> str:
+def next_revisit_after(satellite: str | SatelliteSpec, reference_time_utc: str, aoi: str, count: int = 3) -> str:
     """
     Future acquisitions with the same viewing geometry (same relative orbit) as a reference scene, for
-    before/after change detection. Uses the exact repeat cycle (S1 12 d, S2 10 d, Landsat 16 d)
-    and confirms each date with orbit propagation when it
-    is within 30 days.
+    before/after change detection. Uses the exact repeat cycle (S1 12 d, S2 10 d, Landsat 16 d, or repeat_days
+    of a satellite object) and confirms each date with orbit propagation when it is within 30 days.
 
     Args:
-        satellite: e.g. "SENTINEL-1C" (the platform of the reference scene).
+        satellite: the platform of the reference scene: a catalogue name, e.g. "SENTINEL-1C", or a satellite
+            object with repeat_days for one not in the catalogue.
         reference_time_utc: sensing time of the reference scene, ISO-8601 UTC.
         aoi: 'west,south,east,north' in degrees or a GeoJSON polygon.
         count: how many future revisits to return (default 3).
     """
-    return _run(forecast.revisits, satellite, reference_time_utc, aoi, count)
+    return _run(_revisits, reference_time_utc, aoi, count, satellites=[satellite])
+
+
+def _revisits(reference_time_utc: str, aoi: str, count: int, satellite_names: list[str]) -> dict:
+    """next_revisit_after for the one satellite resolved by _run."""
+    return forecast.revisits(satellite_names[0], reference_time_utc, aoi, count)
 
 
 @mcp.tool()
 def export_forecast_geojson(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
                             max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, filename: str = "",
-                            days: int = 0) -> str:
+                            days: int = 0, satellites: list[str | SatelliteSpec] | None = None) -> str:
     """
     Save the footprints of the upcoming (tasked) images over an area as a GeoJSON file, for maps and GIS, plus a
     PNG preview map.
@@ -215,11 +262,15 @@ def export_forecast_geojson(aoi: str, start: str = "", end: str = "", missions: 
         end: ISO-8601 UTC end; default start + 10 days (max 30). Prefer days=N.
         days: length of the window from start, e.g. 7 for 'the next 7 days' (used when end is empty).
         missions: any of "S1", "S2", "LANDSAT"; default ["S1", "S2", "LANDSAT"].
+        satellites: optional, overrides missions. Each entry is a catalogue name, e.g. "SENTINEL-1C", or a
+            satellite object for one not in the catalogue (e.g. Sentinel-3A: {"name": "SENTINEL-3A",
+            "norad_id": 41335, "swath_km": 1270, "repeat_days": 27}). Objects last for this call only.
         max_cloud_pct: cloud threshold for 'likely_usable' on optical passes (default 30).
         min_coverage_pct: ignore passes covering less of the area (default 20).
         filename: optional file name; a unique suffix is always added.
     """
-    return _run(geojson.export_forecast, aoi, start, end, missions, max_cloud_pct, min_coverage_pct, filename, days)
+    return _run(geojson.export_forecast, aoi, start, end, missions, max_cloud_pct, min_coverage_pct, filename, days,
+                satellites=satellites)
 
 
 @mcp.tool()
@@ -243,8 +294,8 @@ def list_eo_satellites() -> str:
     """
     List the satellites OrbitCast can forecast right now and where each comes from: Sentinel-1/2 units that
     ESA currently publishes acquisition plans for (discovered automatically) and built-in Landsat 8/9.
-    Gives sensor, swath, repeat cycle, download latency and the
-    age of the public orbit data (TLE)."""
+    Gives sensor, swath, repeat cycle, download latency and the age of the public orbit data (TLE). Satellites
+    outside this list can be defined per call in the satellites argument of the forecast tools."""
     return _run(forecast.catalogue)
 
 

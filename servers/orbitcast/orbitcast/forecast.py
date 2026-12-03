@@ -22,8 +22,8 @@ from .catalog import (
     LATENCY_H,
     SENSORS,
     available_utc,
-    mission_satellites,
     refresh_catalog,
+    select_satellites,
     source_of,
 )
 from .clouds import cloud_at, cloud_series
@@ -219,7 +219,8 @@ def sync_plans(missions: list[str] | None = None, days_ahead: float = 10,
 
 
 def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
-             max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0) -> dict[str, Any]:
+             max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0,
+             satellite_names: list[str] | None = None) -> dict[str, Any]:
     """
     Ranked timeline of upcoming images of an area (forecast_observations tool).
 
@@ -228,14 +229,15 @@ def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | Non
     Args:
         aoi: area of interest (bbox, point or GeoJSON).
         start, end: window in ISO UTC; empty start = now (default 10 days).
-        missions: mission codes; default S1 and S2.
+        missions: mission codes; default S1, S2 and LANDSAT.
         max_cloud_pct: optical passes above this forecast cloud % are labelled 'cloudy'.
         min_coverage_pct: minimum % of the area a pass must cover.
         days: window length, instead of `end`.
+        satellite_names: specific satellites, instead of `missions`.
     """
     g = parse_aoi(aoi)
     s, e = window(start, end, 10, days)
-    ms, names = mission_satellites(missions)
+    ms, names = select_satellites(missions, satellite_names)
     found, skipped, prov = predict_geometric(g, s, e, names, min_coverage_pct)
     warnings = []
     for m in ("S1", "S2"):
@@ -243,7 +245,7 @@ def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | Non
             continue
         try:
             takes, pprov = planned_takes(m, g, s, e)
-            takes = [q for q in takes if q["plan_coverage_pct"] >= min_coverage_pct]
+            takes = [q for q in takes if q["plan_coverage_pct"] >= min_coverage_pct and q["satellite"] in names]
             mine = [p for p in found if p["mission"] == m]
             merged, n_dropped = merge(mine, takes, pprov["plan_horizon_utc"])
             found = [p for p in found if p["mission"] != m] + merged
