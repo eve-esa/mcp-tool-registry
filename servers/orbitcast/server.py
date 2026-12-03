@@ -98,7 +98,7 @@ class SatelliteSpec(BaseModel):
 
     name: str = Field(description='e.g. "SENTINEL-3A"')
     norad_id: int = Field(0, description="only if known for sure; leave out to look the name up on CelesTrak")
-    tle_line1: str = Field("", description="instead of norad_id, with tle_line2")
+    tle_line1: str = Field("", description="with tle_line2, only TLE lines the user gave; never write them")
     tle_line2: str = ""
     swath_km: float = Field(0.0, description="full swath width, centred on the track; for a satellite that "
                                              "tilts to its target, the width it can reach")
