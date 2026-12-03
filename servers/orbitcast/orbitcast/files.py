@@ -61,25 +61,28 @@ def render_png(geojson: dict[str, Any], path: Path, title: str) -> None:
         title: figure title.
     """
     fig, ax = plt.subplots(figsize=(9, 7), dpi=110)
-    outlines, labels_seen = [], set()
+    outlines, footprints, labels_seen = [], [], set()
     for feat in geojson["features"]:
         props = feat.get("properties") or {}
         geom = shapely.geometry.shape(feat["geometry"])
         if props.get("role") in OUTLINE_ROLES:
             outlines.append(geom)
             continue
+        footprints.append(geom)
         colour = props.get("fill") or props.get("stroke") or "#555555"
-        plot_polygon(geom, ax=ax, add_points=False, facecolor=to_rgba(colour, props.get("fill-opacity", 0.2)),
-                     edgecolor=props.get("stroke", colour), linewidth=0.8)
+        # Light fill: overlapping strips stay readable, their edges show each one.
+        plot_polygon(geom, ax=ax, add_points=False, facecolor=to_rgba(colour, min(props.get("fill-opacity", 0.2), 0.12)),
+                     edgecolor=props.get("stroke", colour), linewidth=1.2)
         if props.get("confidence"):
             labels_seen.add(props["confidence"])
     for geom in outlines:
         plot_polygon(geom, ax=ax, add_points=False, facecolor="none", edgecolor="black", linewidth=2)
 
-    # View: the outline (AOI or region) with a margin, else everything drawn; aspect corrected for latitude.
-    if outlines:
-        west, south, east, north = shapely.geometry.GeometryCollection(outlines).buffer(0).bounds
-        pad = max(east - west, north - south) * 0.6 + 0.5
+    # View: everything drawn plus a small margin (whole world if nothing); aspect corrected for latitude.
+    drawn = outlines + footprints
+    if drawn:
+        west, south, east, north = shapely.geometry.GeometryCollection(drawn).bounds
+        pad = max(east - west, north - south) * 0.05 + 0.1
         west, south, east, north = west - pad, south - pad, east + pad, north + pad
     else:
         west, south, east, north = -180, -85, 180, 85
