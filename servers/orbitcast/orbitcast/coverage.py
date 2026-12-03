@@ -49,8 +49,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         selected_satellites = [sat_name.upper().strip() for sat_name in satellite_names]
         unknown_satellites = [sat_name for sat_name in selected_satellites if sat_name not in ACTIVE]
         if unknown_satellites:
-            raise ValueError(f"Unknown satellites {unknown_satellites}. Use one of {sorted(ACTIVE)}, or add one with "
-                             "add_satellite.")
+            raise ValueError(f"Unknown satellites {unknown_satellites}. Use one of {sorted(ACTIVE)}.")
     else:
         _, selected_satellites = mission_satellites(missions)
 

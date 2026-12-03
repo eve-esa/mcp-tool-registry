@@ -56,8 +56,7 @@ def window(start: str, end: str, default_days: float, days: float = 0) -> tuple[
     today = f"Today is {now:%Y-%m-%d} (UTC)."
     if s < now - dt.timedelta(days=1):
         raise ValueError(f"start {_iso(s)} is in the past. {today} OrbitCast forecasts future acquisitions: leave "
-                         "start empty for 'now' and use days=N for 'the next N days'. For past scenes use a "
-                         "catalogue/STAC tool.")
+                         "start empty for 'now' and use days=N for 'the next N days'.")
     if e <= s:
         raise ValueError(f"end {_iso(e)} is not after start {_iso(s)}. {today} Leave end empty and use days=N.")
     return s, e
@@ -298,10 +297,10 @@ def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) 
     """
     name = satellite.upper().strip()
     if name not in ACTIVE:
-        raise ValueError(f"Unknown satellite '{satellite}'. Use one of {sorted(ACTIVE)}, or add it with add_satellite.")
+        raise ValueError(f"Unknown satellite '{satellite}'. Use one of {sorted(ACTIVE)}.")
     repeat = SENSORS[ACTIVE[name]]["repeat_days"]
     if not repeat:
-        raise ValueError(f"The repeat cycle of {name} is unknown: set repeat_days with add_satellite.")
+        raise ValueError(f"The repeat cycle of {name} is unknown.")
     g, ref = parse_aoi(aoi), parse_time(reference_time_utc)
     rep = dt.timedelta(days=repeat)
     now = dt.datetime.now(UTC)

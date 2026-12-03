@@ -31,7 +31,7 @@ whether an optical image is likely to be cloud-free, and when the product can be
 | `next_revisit_after` | Next acquisitions with the same geometry as a reference one |
 | `export_forecast_geojson` | Footprints of the upcoming images as a styled GeoJSON file |
 | `sync_acquisition_plans` | Downloads ESA's plans in advance and reports how far ahead each one goes |
-| `list_eo_satellites` / `add_satellite` / `remove_satellite` | View or edit the satellite catalogue (NORAD id or TLE + sensor model) |
+| `list_eo_satellites` | View the satellite catalogue |
 
 **Inputs:** `aoi` is `min_lon,min_lat,max_lon,max_lat`, a `lon,lat` point (10 km box) or a GeoJSON geometry. The
 window is `start`/`end` (ISO UTC) or `days=N`. Past dates are rejected. Errors come back as `{"error": "..."}` so

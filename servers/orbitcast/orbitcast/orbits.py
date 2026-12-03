@@ -161,8 +161,7 @@ def satellites(names: list[str] | None = None) -> tuple[dict[str, EarthSatellite
         requested = [sat_name.upper().strip() for sat_name in names]
         missing = [sat_name for sat_name in requested if sat_name not in orbits]
         if missing:
-            raise ValueError(f"Unknown satellites or no orbit data for {missing}. Available: {sorted(orbits)}. "
-                             "Add another satellite with add_satellite.")
+            raise ValueError(f"Unknown satellites or no orbit data for {missing}. Available: {sorted(orbits)}.")
         orbits = {sat_name: orbits[sat_name] for sat_name in requested}
     return orbits, provenance
 
