@@ -24,20 +24,18 @@ whether an optical image is likely to be cloud-free, and when the product can be
 
 | Tool | Returns |
 |---|---|
-| `forecast_observations` | **Main tool.** Timeline of upcoming images, with confidence, cloud forecast and download time |
+| `forecast_observations` | **Main tool.** Timeline of upcoming images, with confidence, cloud forecast and download time; `save_map=true` adds the footprint map (GeoJSON + PNG) |
 | `observed_areas` | Which areas will be imaged in a window (GeoJSON + PNG preview, % of a region covered per mission and day) |
 | `predict_passes` | Orbit geometry only: when satellites fly over the area |
 | `get_acquisition_plan` | ESA's scheduled data takes over the area (Sentinel-1 mode, polarisation) |
 | `next_revisit_after` | Next acquisitions with the same geometry as a reference one |
-| `export_forecast_geojson` | Footprints of the upcoming images as a styled GeoJSON file + PNG preview |
-| `sync_acquisition_plans` | Downloads ESA's plans in advance and reports how far ahead each one goes |
 | `list_eo_satellites` | View the built-in satellite catalogue |
 
 **Inputs:** `aoi` is `min_lon,min_lat,max_lon,max_lat`, a `lon,lat` point (10 km box) or a GeoJSON geometry. The
 window is `start`/`end` (ISO UTC) or `days=N`. Past dates are rejected. Errors come back as `{"error": "..."}` so
 the agent can correct its call.
 
-**Other satellites:** `forecast_observations`, `predict_passes`, `observed_areas` and `export_forecast_geojson`
+**Other satellites:** `forecast_observations`, `predict_passes` and `observed_areas`
 take `satellites`, which overrides `missions`; `next_revisit_after` takes `satellite`. Each entry is a catalogue
 name or an object that defines a satellite for that call only, so nothing is stored on the server:
 
@@ -54,7 +52,9 @@ are `geometric`.
 
 ## Output files
 
-`observed_areas` and `export_forecast_geojson` write a GeoJSON file and a PNG preview map under `ORBITCAST_OUTPUT`.
+`observed_areas` and `forecast_observations` with `save_map=true` write a GeoJSON file and a PNG map under
+`ORBITCAST_OUTPUT`. The PNG draws the footprints over coastlines (Natural Earth 1:50m, public domain, bundled in
+`orbitcast/data/`).
 When that variable is unset, they use a folder named `orbitcast_outputs` in the system temp directory. Every file
 name gets a unique suffix, so concurrent calls never share a file. The result lists both files under `files`:
 
@@ -99,7 +99,10 @@ Shortened response (illustrative values):
   ],
   "next_by_mission": {"S1": {"...": "..."}, "S2": {"...": "..."}, "LANDSAT": {"none_usable_in_window": true}},
   "skipped": {"S2_no_data_take_in_esa_plan": 2, "night": 3},
-  "warnings": []
+  "warnings": [],
+  "sources": {"orbits": "CelesTrak TLE (SGP4), fetched 2026-11-21T09:40:12Z",
+              "esa_plan_horizon_utc": {"SENTINEL-1C": "2026-12-04T20:13:00Z", "SENTINEL-2B": "2026-11-30T15:00:00Z"},
+              "clouds": "Open-Meteo hourly cloud_cover (best_match)"}
 }
 ```
 
@@ -141,6 +144,7 @@ Without `--transport stdio`, the server serves streamable HTTP on `http://localh
 | `ORBITCAST_OUTPUT` | `<temp dir>/orbitcast_outputs` | Folder for the GeoJSON and PNG files; keep it outside the server folder |
 | `ORBITCAST_LATENCY_H` | 24 h per mission | Download delay, e.g. `S1=12,S2=24,LANDSAT=24` |
 | `ORBITCAST_SATELLITES` | all | Restrict the catalogue, e.g. `SENTINEL-1C,SENTINEL-2B` |
+| `ORBITCAST_WARMUP` | `1` | `0` turns off the start-up download of orbit data and ESA plans |
 
 The cache falls back to the system temp dir if the default is not writable.
 
@@ -148,12 +152,21 @@ The cache falls back to the system temp dir if the default is not writable.
 
 - ESA's plans reach a few days to ~2 weeks ahead; beyond that, results are `geometric` (possible, not confirmed).
 - Landsat and satellites defined in a call have no published plan, so they are never `planned`.
-- The PNG preview has no basemap: footprints and the area of interest on a lon/lat grid. Use the GeoJSON for a map.
 - Cloud forecasts are only reliable a few days ahead (Open-Meteo goes up to 16 days).
 - Swaths are modelled per sensor (S1 IW 343–617 km right of track, S2 ±145 km, Landsat ±92.5 km). Real footprints
   can differ by a few km.
-- Needs outbound HTTPS to `celestrak.org`, `sentinels.copernicus.eu` and `api.open-meteo.com`. The first call
-  downloads the plans (~1 min); later calls use the cache.
+- Needs outbound HTTPS to `celestrak.org`, `sentinels.copernicus.eu` and `api.open-meteo.com`. At start-up the
+  server downloads the orbit data and the plans in the background (~1 min), so the first call usually finds them
+  cached.
+- Orbit data comes from CelesTrak only. If CelesTrak is down and nothing is cached, `forecast_observations` still
+  lists ESA's planned Sentinel-1/2 images (and says so in `warnings`); Landsat, `predict_passes` and satellites
+  defined in a call need the orbit data and return an error.
+
+## Tests
+
+- `python test.py`: end-to-end through MCP against the live data sources (CelesTrak, ESA, Open-Meteo).
+- `python -m pytest test_unit.py`: offline checks (inputs, satellites defined in a call, plan merge, the
+  no-orbit-data fallback, output files). No network.
 
 <!-- BEGIN GENERATED CITATION: edit CITATION.cff, then run `python scripts/citation.py servers/<name>` -->
 

@@ -5,9 +5,10 @@ Logic behind the forecast tools: combines orbits, ESA plans and clouds into the 
                       passes -> timeline sorted by time + next usable image per mission
     merge             a pass inside an ESA data take (+-3 min) is 'planned'; inside the plan horizon without one
                       it is dropped (no image will exist); beyond the horizon it stays 'geometric'
-    passes / acquisition_plan / revisits / catalogue / sync_plans
+    passes / acquisition_plan / revisits / catalogue
                       backends of predict_passes, get_acquisition_plan, next_revisit_after, list_eo_satellites
-                      and sync_acquisition_plans
+    sync_plans        downloads ESA's plans ahead of time (server start-up warm-up; not a tool)
+    sources           the compact data-source summary tools return instead of the full provenance
     window            start/end/days -> UTC window; past dates are rejected
 
 Functions return plain dicts and raise ValueError with a fix-it message; server.py turns that into JSON.
@@ -31,7 +32,6 @@ from .config import MAX_HORIZON_DAYS
 from .geo import UTC, _iso, area_km2, parse_aoi, parse_time
 from .orbits import predict_geometric, satellites
 from .plans import (
-    PLAN_DIR,
     PLAN_INDEX,
     _bad_plan_urls,
     download_plan,
@@ -62,6 +62,30 @@ def window(start: str, end: str, default_days: float, days: float = 0) -> tuple[
     return s, e
 
 
+def sources(provenance: dict[str, Any]) -> dict[str, Any]:
+    """
+    What the model needs to know about the data behind a result, from the full provenance: orbit data age and
+    problems, ESA plan horizons and the cloud source. File names, hashes and sensor models stay out.
+
+    Args:
+        provenance: provenance from predict_geometric / planned_takes / cloud_series (S1/S2 plans under
+            'S1_plan' / 'S2_plan').
+    """
+    summary: dict[str, Any] = {}
+    if provenance.get("tle_fetched_utc"):
+        summary["orbits"] = f"CelesTrak TLE (SGP4), fetched {provenance['tle_fetched_utc']}"
+    for key in ("warning", "no_orbit_data"):
+        if provenance.get(key):
+            summary["orbits_" + key] = provenance[key]
+    horizons = {sat: horizon for mission in ("S1", "S2")
+                for sat, horizon in provenance.get(f"{mission}_plan", {}).get("plan_horizon_utc", {}).items()}
+    if horizons:
+        summary["esa_plan_horizon_utc"] = horizons
+    if provenance.get("cloud_source"):
+        summary["clouds"] = provenance["cloud_source"]
+    return summary
+
+
 def is_optical(p: dict[str, Any]) -> bool:
     """
     True for optical passes (the only ones the cloud forecast affects).
@@ -72,8 +96,9 @@ def is_optical(p: dict[str, Any]) -> bool:
     return SENSORS.get(p.get("mission"), {}).get("optical", False)
 
 
-def merge(geo: list[dict[str, Any]], takes: list[dict[str, Any]],
-          horizon: dict[str, str]) -> tuple[list[dict[str, Any]], int]:
+def merge(geo: list[dict[str, Any]], takes: list[dict[str, Any]], horizon: dict[str, str],
+          extra_note: str = "in ESA plan; orbit prediction puts the area at the swath edge"
+          ) -> tuple[list[dict[str, Any]], int]:
     """
     Label S1/S2 passes: 'planned' if inside a data take (+-3 min), else 'geometric'.
 
@@ -84,6 +109,7 @@ def merge(geo: list[dict[str, Any]], takes: list[dict[str, Any]],
         geo: passes from predict_geometric.
         takes: data takes from planned_takes.
         horizon: satellite -> last time its plans cover (ISO UTC).
+        extra_note: note on the data takes added without a matching pass.
     """
     used, dropped = set(), set()
     for k, p in enumerate(geo):
@@ -96,8 +122,9 @@ def merge(geo: list[dict[str, Any]], takes: list[dict[str, Any]],
             lo, hi = q["start"] - dt.timedelta(minutes=3), (q["end"] or q["start"]) + dt.timedelta(minutes=3)
             if lo <= t <= hi:
                 used.add(i)
-                p.update(confidence="planned", mode=q["mode"], relative_orbit=q["relative_orbit"],
-                         datatake=q["datatake"])
+                p.update(confidence="planned", relative_orbit=q["relative_orbit"], datatake=q["datatake"])
+                if p["mission"] == "S1":  # S2 keeps only nominal takes: its mode (NOBS) says nothing
+                    p["mode"] = q["mode"]
                 if q["polarisation"]:
                     p["polarisation"] = q["polarisation"]
                 break
@@ -107,9 +134,10 @@ def merge(geo: list[dict[str, Any]], takes: list[dict[str, Any]],
                 dropped.add(k)  # ESA scheduled no data take: no image will exist
     extra = [{"time_utc": _iso(q["start"]), "satellite": q["satellite"], "mission": ACTIVE.get(q["satellite"], "?"),
               "sensor_type": "optical" if SENSORS.get(ACTIVE.get(q["satellite"]), {}).get("optical") else "SAR",
-              "coverage_pct": q["plan_coverage_pct"], "mode": q["mode"], "relative_orbit": q["relative_orbit"],
+              "coverage_pct": q["plan_coverage_pct"], "relative_orbit": q["relative_orbit"],
+              **({"mode": q["mode"]} if ACTIVE.get(q["satellite"]) == "S1" else {}),
               "expected_available_utc": _iso(available_utc(ACTIVE.get(q["satellite"], "?"), q["end"] or q["start"])),
-              "confidence": "planned", "note": "in ESA plan; orbit prediction puts the area at the swath edge"}
+              "confidence": "planned", "note": extra_note}
              for i, q in enumerate(takes) if i not in used]
     return [p for k, p in enumerate(geo) if k not in dropped] + extra, len(dropped)
 
@@ -149,7 +177,7 @@ def passes(aoi: str, start: str = "", end: str = "", satellite_names: list[str] 
     s, e = window(start, end, 7, days)
     found, skipped, prov = predict_geometric(g, s, e, satellite_names, min_coverage_pct)
     return {"window": [_iso(s), _iso(e)], "aoi_km2": round(area_km2(g)), "passes": found, "skipped": skipped,
-            "provenance": prov}
+            "sources": sources(prov)}
 
 
 def acquisition_plan(mission: str, aoi: str, start: str = "", end: str = "", days: float = 0) -> dict[str, Any]:
@@ -173,13 +201,14 @@ def acquisition_plan(mission: str, aoi: str, start: str = "", end: str = "", day
              "relative_orbit": q["relative_orbit"], "coverage_pct": q["plan_coverage_pct"],
              "expected_available_utc": _iso(available_utc(m, q["end"] or q["start"])), "confidence": "planned"}
             for q in takes]
-    return {"window": [_iso(s), _iso(e)], "planned": rows, "provenance": prov}
+    return {"window": [_iso(s), _iso(e)], "planned": rows, "warnings": prov.get("warnings", []),
+            "sources": sources({f"{m}_plan": prov})}
 
 
 def sync_plans(missions: list[str] | None = None, days_ahead: float = 10,
                force_refresh: bool = False) -> dict[str, Any]:
     """
-    Pre-download ESA plans and report each satellite's plan horizon (sync_acquisition_plans tool).
+    Pre-download ESA plans and report each satellite's plan horizon (warm-up at server start-up).
 
     Args:
         missions: 'S1' and/or 'S2'; default both.
@@ -215,16 +244,18 @@ def sync_plans(missions: list[str] | None = None, days_ahead: float = 10,
         report[m] = {**prov, "satellites": {k: {"plan_horizon_utc": _iso(v["horizon"]) if v["horizon"] else None,
                                                 "files": v["files"]} for k, v in sats.items()}}
     refresh_catalog()
-    return {"cache_dir": str(PLAN_DIR), "missions": report, "catalogue": CATALOG_INFO}
+    return {"missions": report, "catalogue": CATALOG_INFO}
 
 
 def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
              max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0,
              satellite_names: list[str] | None = None) -> dict[str, Any]:
     """
-    Ranked timeline of upcoming images of an area (forecast_observations tool).
+    Chronological timeline of upcoming images of an area (forecast_observations tool).
 
     Orbit prediction -> ESA plan labels -> cloud labels for optical passes -> next usable pass per mission.
+    Without orbit data (CelesTrak down and nothing cached), Sentinel-1/2 come from ESA's plans alone and the
+    other missions are reported as missing in `warnings`.
 
     Args:
         aoi: area of interest (bbox, point or GeoJSON).
@@ -238,8 +269,18 @@ def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | Non
     g = parse_aoi(aoi)
     s, e = window(start, end, 10, days)
     ms, names = select_satellites(missions, satellite_names)
-    found, skipped, prov = predict_geometric(g, s, e, names, min_coverage_pct)
     warnings = []
+    try:
+        found, skipped, prov = predict_geometric(g, s, e, names, min_coverage_pct)
+        extra_note = "in ESA plan; orbit prediction puts the area at the swath edge"
+    except RuntimeError as ex:  # no orbit data at all: ESA's plans still give the planned Sentinel-1/2 images
+        if not {"S1", "S2"} & set(ms):
+            raise
+        found, skipped, prov = [], {}, {}
+        extra_note = "in ESA plan (orbit data unavailable: time is the data-take start)"
+        other = sorted(set(ms) - {"S1", "S2"})
+        warnings.append(f"{ex} Only ESA's planned Sentinel-1/2 images are listed"
+                        + (f"; {', '.join(other)} cannot be forecast now." if other else "."))
     for m in ("S1", "S2"):
         if m not in ms:
             continue
@@ -247,7 +288,7 @@ def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | Non
             takes, pprov = planned_takes(m, g, s, e)
             takes = [q for q in takes if q["plan_coverage_pct"] >= min_coverage_pct and q["satellite"] in names]
             mine = [p for p in found if p["mission"] == m]
-            merged, n_dropped = merge(mine, takes, pprov["plan_horizon_utc"])
+            merged, n_dropped = merge(mine, takes, pprov["plan_horizon_utc"], extra_note)
             found = [p for p in found if p["mission"] != m] + merged
             if n_dropped:
                 skipped[f"{m}_no_data_take_in_esa_plan"] = n_dropped

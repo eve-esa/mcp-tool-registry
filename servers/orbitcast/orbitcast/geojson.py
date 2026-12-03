@@ -6,7 +6,7 @@ to the model: the tools return only the file paths and a short summary.
                               else the predicted swath
     forecast_geojson          AOI outline + footprints clipped around the AOI (region_box), styled by confidence
                               with simplestyle properties, so geojson.io, GitHub and QGIS show the colours
-    export_forecast           backend of export_forecast_geojson
+    forecast_report           backend of forecast_observations: forecast + optional map files
 
 feature and polygons_only are also used by coverage.py.
 """
@@ -24,7 +24,7 @@ from shapely.geometry.base import BaseGeometry
 from .catalog import select_satellites
 from .config import CONF_COLORS
 from .files import save_outputs
-from .forecast import forecast
+from .forecast import forecast, sources
 from .geo import UTC, _iso, parse_aoi, parse_time
 from .orbits import predict_geometric
 from .plans import planned_takes
@@ -77,8 +77,11 @@ def forecast_with_footprints(aoi: str, start: str = "", end: str = "", missions:
     aoi_geom = parse_aoi(aoi)
     window_start, window_end = parse_time(forecast_result["window"][0]), parse_time(forecast_result["window"][1])
     selected_missions, satellite_names = select_satellites(missions, satellite_names)
-    predicted_passes, _, _ = predict_geometric(aoi_geom, window_start, window_end, satellite_names, 1.0,
-                                               include_unusable=True, footprints=True)
+    try:
+        predicted_passes, _, _ = predict_geometric(aoi_geom, window_start, window_end, satellite_names, 1.0,
+                                                   include_unusable=True, footprints=True)
+    except RuntimeError:  # no orbit data: only ESA's data-take polygons can be drawn (see forecast())
+        predicted_passes = []
     planned_datatakes: list[dict[str, Any]] = []
 
     for mission in ("S1", "S2"):
@@ -154,9 +157,10 @@ def feature(geom: BaseGeometry, properties: dict[str, Any], decimals: int = 5) -
 
 def forecast_geojson(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
                      max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0,
-                     satellite_names: list[str] | None = None) -> dict[str, Any]:
+                     satellite_names: list[str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     Build the forecast FeatureCollection: the AOI outline plus one clipped footprint per upcoming image.
+    Returns (FeatureCollection, forecast result); each timeline entry gets the pass_id of its footprint.
 
     Footprints carry the pass fields and simplestyle colours by confidence; passes without a footprint are skipped.
     Window, warnings and data sources go in the top-level "orbitcast" member.
@@ -177,6 +181,7 @@ def forecast_geojson(aoi: str, start: str = "", end: str = "", missions: list[st
         if clipped is None:
             continue
         color = CONF_COLORS[timeline_pass["confidence"]]
+        timeline_pass["pass_id"] = pass_id
 
         features.append(feature(clipped, {
             "role": "tasked_image", "pass_id": pass_id,
@@ -197,32 +202,34 @@ def forecast_geojson(aoi: str, start: str = "", end: str = "", missions: list[st
                        for plan_file in provenance.get(f"{mission}_plan", {}).get("plan_files", [])],
         "cloud_source": provenance.get("cloud_source")}
 
-    return {"type": "FeatureCollection", "name": "orbitcast_forecast", "orbitcast": metadata, "features": features}
+    return ({"type": "FeatureCollection", "name": "orbitcast_forecast", "orbitcast": metadata, "features": features},
+            forecast_result)
 
 
-def export_forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
-                    max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, filename: str = "",
-                    days: float = 0, satellite_names: list[str] | None = None) -> dict[str, Any]:
+def forecast_report(aoi: str, start: str = "", end: str = "", missions: list[str] | None = None,
+                    max_cloud_pct: float = 30.0, min_coverage_pct: float = 20.0, days: float = 0,
+                    satellite_names: list[str] | None = None, save_map: bool = False,
+                    filename: str = "") -> dict[str, Any]:
     """
-    Write the forecast footprints to a GeoJSON file and a PNG preview (export_forecast_geojson tool).
-
-    Returns only what the agent needs: the files, the number of images, a one-line summary per image and
-    how to read the colours.
+    The forecast_observations tool: the forecast with a compact `sources` summary instead of the provenance and,
+    with save_map, the footprints written to a GeoJSON file and a PNG preview listed under "files". Each timeline
+    entry then carries the pass_id that labels its footprint on the map.
 
     Args:
         aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days, satellite_names: as in forecast().
-        filename: optional file name; a unique suffix is always added.
+        save_map: also write the footprint map files.
+        filename: optional file name for the map files; a unique suffix is always added.
     """
-
-    geojson = forecast_geojson(aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days, satellite_names)
-    images = [feat["properties"] for feat in geojson["features"] if feat["properties"]["role"] == "tasked_image"]
-    window_start, window_end = (value[:16].replace("T", " ") for value in geojson["orbitcast"]["window_utc"])
-    files = save_outputs(geojson, filename, "orbitcast_forecast",
-                         f"OrbitCast forecast {window_start} to {window_end} UTC: {len(images)} images")
-
-    return {"files": files, "images": len(images),
-            "passes": [{key: image.get(key) for key in ("pass_id", "time_utc", "expected_available_utc", "satellite",
-                                                         "confidence")} for image in images],
-            "how_to_view": "The PNG is a preview. Open the GeoJSON in QGIS, geojson.io or GitHub. Colours: blue "
-                           "planned, green likely usable, orange not confirmed, grey cloudy; black = area of "
-                           "interest."}
+    if not save_map:
+        result = forecast(aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days, satellite_names)
+    else:
+        geojson, result = forecast_geojson(aoi, start, end, missions, max_cloud_pct, min_coverage_pct, days,
+                                           satellite_names)
+        images = sum(feat["properties"]["role"] == "tasked_image" for feat in geojson["features"])
+        window_start, window_end = (value[:16].replace("T", " ") for value in result["window"])
+        result["files"] = save_outputs(geojson, filename, "orbitcast_forecast",
+                                       f"OrbitCast forecast {window_start} to {window_end} UTC: {images} images")
+        result["map"] = ("PNG preview + GeoJSON (QGIS, geojson.io). Blue planned, green likely usable, orange not "
+                         "confirmed, grey cloudy, black = area of interest; footprints labelled by pass_id.")
+    result["sources"] = sources(result.pop("provenance"))
+    return result

@@ -6,13 +6,14 @@ the MCP protocol (in-memory client, no port) against the live data sources (Cele
 Open-Meteo), so a pass means the whole chain works: tool registration, catalogue, orbit prediction,
 ESA plans, clouds and file output.
 
-What is checked (20 checks):
+What is checked (22 checks):
     Tools        all tools in server.TOOLS are exposed over MCP
     Catalogue    Sentinels are discovered from ESA's plan pages
     Forecast     a 7-day forecast for Valencia has a timeline, every image has a download time, labels are the
                  known ones, and SAR passes never get a cloud value
     Errors       bad input (place name, past date, unknown mission) returns an actionable error, not a crash
-    Files        export_forecast_geojson lists a GeoJSON and a PNG under "files", both inside the output folder
+    Map files    forecast_observations(save_map=True) lists a GeoJSON and a PNG under "files", both inside the
+                 output folder
                  even with a '../' file name
     Coverage     observed_areas returns coverage per mission for a region (Iberian Peninsula, 1 day) and its files
     Call sats    a satellite defined in the call (Sentinel-3A by NORAD id) is forecast next to a catalogue one,
@@ -34,6 +35,7 @@ from pathlib import Path
 # Set up before importing the server (hence "noqa E402" on the imports below).
 HERE = Path(__file__).resolve().parent
 os.environ.setdefault("ORBITCAST_OUTPUT", tempfile.mkdtemp(prefix="orbitcast_test_"))  # test files go to a temp dir
+os.environ.setdefault("ORBITCAST_WARMUP", "0")  # the checks download what they need themselves
 sys.path.insert(0, str(HERE))  # so "import server" works from any folder
 
 from fastmcp import Client  # noqa: E402
@@ -97,11 +99,13 @@ async def main():
         check("unknown mission -> lists available ones", "Available" in err.get("error", ""))
 
         # Export: a GeoJSON and a PNG; a file name with "../" must not escape the output folder
-        ex = await call("export_forecast_geojson", aoi=VALENCIA, days=5, filename="../escape")
-        check("export lists a GeoJSON and a PNG", files_ok(ex, "application/geo+json", "image/png"),
+        ex = await call("forecast_observations", aoi=VALENCIA, days=5, save_map=True, filename="../escape")
+        check("forecast map: a GeoJSON and a PNG", files_ok(ex, "application/geo+json", "image/png"),
               ex.get("files") or ex.get("error"))
-        check("export files stay in the output folder", all(Path(f["path"]).parent == OUTPUT_DIR
+        check("forecast map stays in the output folder", all(Path(f["path"]).parent == OUTPUT_DIR
                                                             for f in ex.get("files") or [{"path": "/"}]))
+        check("map passes carry a pass_id", any("pass_id" in p for p in ex.get("timeline", [])))
+        check("compact sources, no provenance", "sources" in ex and "provenance" not in ex, sorted(ex.get("sources", {})))
 
         # Reverse query: coverage of a region, with its files
         oa = await call("observed_areas", region="-9.5,36.0,3.4,43.8", days=1)

@@ -16,6 +16,8 @@ can image the area, but no acquisition is confirmed.
 import contextlib
 import datetime as dt
 import json
+import os
+import threading
 import time
 from typing import Any
 
@@ -114,7 +116,10 @@ def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
     cache_file = CACHE / "tles.json"
     # The query list is stored with the cache, so a cache written for other queries is not reused.
     queries = ["NAME=SENTINEL", "NAME=LANDSAT"]
-    cached = json.loads(cache_file.read_text()) if cache_file.exists() else None
+    try:
+        cached = json.loads(cache_file.read_text())
+    except (OSError, ValueError):  # missing or unreadable: download
+        cached = None
 
     if cached and cached.get("queries") == queries and time.time() - cached["fetched_ts"] < TLE_CACHE_TTL_S:
         return cached["tles"], cached["prov"]
@@ -132,9 +137,11 @@ def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
         provenance = {"tle_source": f"{CELESTRAK_GP} ({', '.join(queries)})",
                       "tle_fetched_utc": _iso(dt.datetime.now(UTC))}
 
-        # Save TLEs
-        cache_file.write_text(json.dumps({"fetched_ts": time.time(), "queries": queries, "tles": tles,
-                                          "prov": provenance}))
+        # Save TLEs atomically (temp file, then rename): the start-up warm-up and a tool call may run together
+        temporary_file = cache_file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
+        temporary_file.write_text(json.dumps({"fetched_ts": time.time(), "queries": queries, "tles": tles,
+                                              "prov": provenance}))
+        temporary_file.replace(cache_file)
 
         return tles, provenance
 

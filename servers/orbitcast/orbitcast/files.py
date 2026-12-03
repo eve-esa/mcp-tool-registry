@@ -4,9 +4,13 @@ the tool result lists both under "files" with their absolute paths. The launcher
 the files a result names; `python server.py` returns the paths only.
 
     save_outputs   write the GeoJSON and its PNG preview, return the "files" entries
-    render_png     draw a FeatureCollection with its simplestyle colours (no basemap, no network)
+    render_png     draw a FeatureCollection with its simplestyle colours over coastlines (no network)
+
+Coastlines: Natural Earth 1:50m (public domain, https://www.naturalearthdata.com), simplified to 0.05 deg and
+stored as plain [lon, lat] lines in data/coastline_50m.json.
 """
 
+import functools
 import json
 import math
 import re
@@ -20,6 +24,7 @@ matplotlib.use("Agg")  # no display in a server
 
 import matplotlib.pyplot as plt  # noqa: E402
 import shapely.geometry  # noqa: E402
+from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.colors import to_rgba  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 from shapely.plotting import plot_polygon  # noqa: E402
@@ -29,6 +34,13 @@ from .config import CONF_COLORS, OUTPUT_DIR  # noqa: E402
 CONF_LABELS = {"planned": "planned (ESA plan)", "likely_usable": "likely usable (clear)",
                "geometric": "geometric (not confirmed)", "cloudy": "cloudy"}
 OUTLINE_ROLES = ("aoi", "region")  # drawn last, as a black outline
+COASTLINE_FILE = Path(__file__).with_name("data") / "coastline_50m.json"
+
+
+@functools.cache
+def _coastlines() -> list[list[list[float]]]:
+    """Coastline polylines ([[lon, lat], ...] each), read once."""
+    return json.loads(COASTLINE_FILE.read_text())
 
 
 def _stem(filename: str, prefix: str) -> str:
@@ -61,6 +73,7 @@ def render_png(geojson: dict[str, Any], path: Path, title: str) -> None:
         title: figure title.
     """
     fig, ax = plt.subplots(figsize=(9, 7), dpi=110)
+    ax.add_collection(LineCollection(_coastlines(), colors="#6b6b6b", linewidths=0.6, zorder=0))
     outlines, footprints, labels_seen = [], [], set()
     for feat in geojson["features"]:
         props = feat.get("properties") or {}
