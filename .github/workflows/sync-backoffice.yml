@@ -1,0 +1,95 @@
+name: Sync back offices
+
+# Deploys already sync the servers they deploy (deploy.yml, deploy-eve-retrieval.yml).
+# This covers what does not redeploy: a change to CITATION.cff alone, and a
+# manual run to backfill every server. It refreshes the rows on the dev and
+# staging back offices, and creates a disabled row for a deployed server that
+# has none. See scripts/sync_backoffice.py.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "servers/*/CITATION.cff"
+      - "servers/*/environment.yaml"
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "Server folder name to sync (leave blank for every server)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-west-1
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        # Pinned: this job can mint back office tokens and assume the AWS role.
+        run: pip install boto3==1.44.18
+
+      - name: Select servers
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_SERVER: ${{ github.event.inputs.server }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          to_json() { python3 -c 'import json, sys; print(json.dumps(sys.stdin.read().split(), separators=(",", ":")))'; }
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ -z "$INPUT_SERVER" ]; then
+              echo "mode=all" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if ! [[ "$INPUT_SERVER" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]] || [ ! -f "servers/$INPUT_SERVER/server.py" ]; then
+              echo "::error::No server folder named '$INPUT_SERVER'"
+              exit 1
+            fi
+            SERVERS=$(echo "$INPUT_SERVER" | to_json)
+          else
+            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              BEFORE="HEAD~1"
+            fi
+            SERVERS=$(git diff --name-only "$BEFORE" HEAD -- 'servers/*/CITATION.cff' 'servers/*/environment.yaml' \
+              | cut -d/ -f2 | sort -u \
+              | while read -r name; do if [ -f "servers/$name/server.py" ]; then echo "$name"; fi; done \
+              | to_json)
+          fi
+          echo "Servers: $SERVERS"
+          echo "mode=list" >> "$GITHUB_OUTPUT"
+          echo "servers=$SERVERS" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-eve-tools-agentcore-deploy
+          aws-region: ${{ env.AWS_REGION }}
+
+      # No secret: each call carries a GitHub OIDC token (id-token: write above),
+      # which the back offices accept from main only. A manual run from another
+      # branch is refused by them.
+      - name: Sync to the back offices
+        env:
+          MODE: ${{ steps.select.outputs.mode }}
+          SERVERS: ${{ steps.select.outputs.servers }}
+        run: |
+          if [ "$MODE" = "all" ]; then
+            python scripts/sync_backoffice.py --all --region "$AWS_REGION"
+          else
+            python scripts/sync_backoffice.py --servers-json "$SERVERS" --region "$AWS_REGION"
+          fi
