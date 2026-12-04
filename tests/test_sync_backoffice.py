@@ -174,3 +174,18 @@ def test_all_servers_needs_server_py(tmp_path):
     (tmp_path / "effis" / "server.py").write_text("")
     (tmp_path / "notes").mkdir()
     assert all_servers(tmp_path) == ["effis"]
+
+
+def test_deleted_server_is_reported_not_failed():
+    payload = {"created": False, "deleted": True, "url_matches": True, "citation": "skipped",
+               "environment": "skipped", "messages": ["An operator deleted this server here."]}
+    ok, lines = sync(["effis"], ["dev"], ARNS, ENV, token_for=tokens, post=Backoffice(200, payload))
+    assert ok
+    assert lines == ["dev/effis: left deleted on this back office"]
+
+
+def test_conflict_fails_the_run():
+    ok, lines = sync(["effis"], ["dev"], ARNS, ENV, token_for=tokens,
+                     post=Backoffice(409, {"detail": "The row created for effis was renamed"}))
+    assert not ok
+    assert lines == ["::error::dev/effis: back office answered 409 The row created for effis was renamed"]

@@ -164,6 +164,10 @@ def sync(
                 lines.append(f"::error::{label}: back office answered {status} {detail}".rstrip())
                 continue
 
+            if payload.get("deleted"):
+                # An operator deleted the server on this back office; it stays deleted.
+                lines.append(f"{label}: left deleted on this back office")
+                continue
             action = "created (disabled)" if payload.get("created") else "refreshed"
             citation = payload.get("citation")
             environment_file = payload.get("environment")
