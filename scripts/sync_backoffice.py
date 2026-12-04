@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-Tell the dev and staging back offices about servers deployed to AgentCore.
+Tell the back offices (dev, and staging once enabled) about servers deployed to AgentCore.
 
 For each server and environment, looks up the server's AgentCore runtime ARN
 and calls ``POST /mcp-servers/sync`` on that environment's back office. The
-back office creates a disabled row for a server it does not have, and
-otherwise refreshes the row's CITATION.cff and environment.yaml, read at the
-commit this workflow run is for.
+back office creates a row for a server it does not have (enabled, unless
+that back office is set to create them disabled), and otherwise refreshes
+the row's CITATION.cff and environment.yaml, read at the commit this workflow
+run is for.
 
 No back office secret is stored here. Each call carries a GitHub Actions OIDC
 token minted for that environment's audience; the back office accepts it only
@@ -168,7 +169,10 @@ def sync(
                 # An operator deleted the server on this back office; it stays deleted.
                 lines.append(f"{label}: left deleted on this back office")
                 continue
-            action = "created (disabled)" if payload.get("created") else "refreshed"
+            if payload.get("created"):
+                action = "created (enabled)" if payload.get("enabled") else "created (disabled)"
+            else:
+                action = "refreshed"
             citation = payload.get("citation")
             environment_file = payload.get("environment")
             lines.append(

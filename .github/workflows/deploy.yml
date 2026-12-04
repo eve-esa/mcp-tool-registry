@@ -136,8 +136,8 @@ jobs:
   # A job of its own: it builds no image and runs no server code. It holds no
   # back office secret; each call carries a GitHub OIDC token for that
   # environment, which the back office accepts from main only and on its sync
-  # route only. Production rows are added by an operator.
-  # See scripts/sync_backoffice.py.
+  # route only. Production rows are added by an operator; staging is not synced
+  # yet. See scripts/sync_backoffice.py.
   sync-backoffice:
     needs: [detect-changes, deploy]
     if: ${{ !cancelled() && needs.detect-changes.outputs.has_changes == 'true' }}
@@ -160,7 +160,8 @@ jobs:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-eve-tools-agentcore-deploy
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Sync to the dev and staging back offices
+      # Dev only while the sync is being tried out. Add --env staging to sync staging too.
+      - name: Sync to the dev back office
         env:
           SERVERS: ${{ needs.detect-changes.outputs.servers }}
-        run: python scripts/sync_backoffice.py --servers-json "$SERVERS" --region "$AWS_REGION"
+        run: python scripts/sync_backoffice.py --servers-json "$SERVERS" --env dev --region "$AWS_REGION"

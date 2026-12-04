@@ -135,10 +135,14 @@ def test_server_without_runtime_is_a_warning():
 
 
 def test_creation_is_reported():
-    payload = {"created": True, "url_matches": True, "citation": "updated",
+    payload = {"created": True, "enabled": True, "url_matches": True, "citation": "updated",
                "environment": "updated", "messages": []}
     ok, lines = sync(["effis"], ["dev"], ARNS, ENV, token_for=tokens, post=Backoffice(201, payload))
     assert ok
+    assert "created (enabled)" in lines[0]
+
+    payload["enabled"] = False
+    ok, lines = sync(["effis"], ["dev"], ARNS, ENV, token_for=tokens, post=Backoffice(201, payload))
     assert "created (disabled)" in lines[0]
 
 
