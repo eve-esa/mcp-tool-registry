@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: If you use this MCP server, please cite it using the metadata from this file.
+type: software
+title: Water Quality MCP Server
+abstract: >-
+  MCP server for screening water quality at a place and date. It estimates
+  turbidity (NDTI) and chlorophyll-a (NDCI) from Sentinel-2 via Microsoft
+  Planetary Computer, compares against a baseline or a natural-disaster event,
+  lists nearby EEA bathing-water classifications, searches local news, and
+  resolves natural-language dates.
+authors:
+  - given-names: Raima
+    family-names: Afra
+    alias: raima2001
+    affiliation: Pi School / Harvard University
+  - given-names: Humayun
+    email: humayunsajjad.official@gmail.com
+keywords:
+  - mcp
+  - earth-observation
+  - water-quality
+  - sentinel-2
+license: Apache-2.0
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/water_quality
