@@ -91,7 +91,8 @@ jobs:
           python-version: "3.13"
 
       - name: Install deploy dependencies
-        run: pip install boto3
+        # Pinned: this job also mints a back office token (sync step below).
+        run: pip install boto3==1.44.18
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -159,3 +160,16 @@ jobs:
             --execution-role-arn "${{ secrets.AGENTCORE_EXECUTION_ROLE_ARN }}" \
             --cognito-discovery-url "${{ secrets.COGNITO_DISCOVERY_URL }}" \
             --cognito-client-id "${{ secrets.COGNITO_CLIENT_ID }}"
+
+      # eve_retrieval_<env> is the runtime for that environment's back office.
+      # No secret: the call carries a GitHub OIDC token (the job already has
+      # id-token: write). Dev only while the sync is being tried out; change the
+      # condition to matrix.env != 'prod' to sync staging too. Production rows
+      # are added by an operator. See scripts/sync_backoffice.py.
+      - name: Sync eve_retrieval to the ${{ matrix.env }} back office
+        if: matrix.env == 'dev'
+        run: |
+          python scripts/sync_backoffice.py \
+            --server "${{ env.SERVER_NAME }}" \
+            --env "${{ matrix.env }}" \
+            --region "${{ env.AWS_REGION }}"
