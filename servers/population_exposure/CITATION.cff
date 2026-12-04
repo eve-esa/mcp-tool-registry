@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: Please cite this software when using its exposure estimates and maps.
+type: software
+title: Population Exposure
+abstract: Estimate residential population inside a mapped fire perimeter and its surrounding ring using WorldPop.
+authors:
+  - given-names: Vasileios
+    family-names: Botsos
+    alias: Vasileios-B
+    affiliation: National Technical University of Athens (NTUA)
+    email: vassilisbot@gmail.com
+  - given-names: Naseer
+    family-names: Hamza Muhammad
+    alias: HamzaNaseerFHWS
+    affiliation: University of Würzburg
+    email: hamzanaseerfhws@gmail.com
+  - given-names: William
+    family-names: Gairin
+  - given-names: Himansu
+    family-names: Pradhan
+    alias: TunaHim
+    orcid: https://orcid.org/0000-0002-5642-8490
+    email: oceancalling@gmail.com
+    website: https://github.com/TunaHim
+keywords:
+  - mcp
+  - burned-area
+  - wildfire
+  - population-exposure
+  - worldpop
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/population_exposure
