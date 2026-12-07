@@ -19,6 +19,7 @@ whether an optical image is likely to be cloud-free, and when the product can be
 | [CelesTrak](https://celestrak.org) | Orbital elements (TLE), propagated with SGP4 |
 | [ESA Sentinel Online](https://sentinels.copernicus.eu/copernicus/sentinel-1/acquisition-plans) | Sentinel-1/2 acquisition plans (KML) |
 | [Open-Meteo](https://open-meteo.com) | Cloud forecast at the overpass time (optical sensors only) |
+| [CEOS MIM Database](https://database.eohandbook.com) (CC BY 4.0) | Satellite names and NORAD ids, imaging instruments and their swath, radar look side and incidence angles (`orbitcast/data/ceos_missions.json`) |
 
 ## Tools
 
@@ -30,6 +31,7 @@ whether an optical image is likely to be cloud-free, and when the product can be
 | `get_acquisition_plan` | ESA's scheduled data takes over the area (Sentinel-1 mode, polarisation) |
 | `next_revisit_after` | Next acquisitions with the same geometry as a reference one |
 | `list_eo_satellites` | View the built-in satellite catalogue |
+| `find_satellite` | Look any satellite up by name, other name or NORAD id: the name to use, whether its orbit is saved, its imaging instruments and swath |
 
 **Inputs:** `aoi` is `min_lon,min_lat,max_lon,max_lat`, a `lon,lat` point (10 km box) or a GeoJSON geometry. The
 window is `start`/`end` (ISO UTC) or `days=N`. Past dates are rejected. Errors come back as `{"error": "..."}` so
@@ -37,25 +39,40 @@ the agent can correct its call.
 
 **Other satellites:** `forecast_observations`, `predict_passes` and `observed_areas`
 take `satellites`, which is added to `missions` (given alone, only those satellites); `next_revisit_after` takes
-`satellite`. Each entry is a catalogue name or an object that defines a satellite for that call only, so nothing
-is stored on the server:
+`satellite`. Each entry is a catalogue name, the name of any other satellite, or an object that sets its orbit or
+swath. Satellites outside the catalogue exist for that call only, so nothing is stored on the server:
 
 ```json
 "missions": ["S1"],
-"satellites": [{"name": "SENTINEL-3A", "swath_km": 1270, "descending_only": true}]
+"satellites": ["ALOS 2", {"name": "ENMAP", "swath_km": 750}]
 ```
 
-The orbit comes from CelesTrak, by name (`SAOCOM-1A` finds `SAOCOM 1-A`; an unknown or ambiguous name returns the
-close names with their NORAD ids) or by `norad_id`, or from `tle_line1`/`tle_line2` given in the call. Names and ids
-are first looked up in the orbits saved in the image (see Limitations); CelesTrak is asked only for a satellite
-missing there. The swath is `swath_km` (centred on the
-track) or `near_km`/`far_km` (side-looking sensors); for a satellite that tilts to its target (PRISMA, EnMAP,
-very-high-resolution imagers) give the width it can reach, not the instrument swath. Optional: `optical` (default true), `descending_only`,
-`latency_h` (default 24). These satellites have no ESA plan, so their results are `geometric`. They have no repeat
-cycle either: `next_revisit_after` finds their revisits in the orbit, as the next passes of the next 30 days in
-the same direction over the same ground track (within 25 km). Each result lists under `defined_satellites` where
-each orbit came from (CelesTrak's name and NORAD id, or the TLE epoch), with a warning when the name CelesTrak
-gives for a `norad_id` does not match the one given, so a wrong id is visible.
+`find_satellite` gives the name to use: it searches names, other names and NORAD ids in the CEOS MIM database and
+in the saved orbits (`RADARSAT` finds `RCM 1`, also known as RADARSAT Constellation Mission-1), and lists each
+satellite's imaging instruments with their swath. The agent is told to call it instead of guessing an id or a
+swath.
+
+- **Orbit:** from `tle_line1`/`tle_line2` given in the call, else by `norad_id`, else by name: the orbits saved in
+  the image first (see Limitations), then a CEOS name or other name, then CelesTrak (`SAOCOM-1A` finds
+  `SAOCOM 1-A`; an unknown or ambiguous name returns the close names with their NORAD ids). A `norad_id` that is
+  not among the saved active satellites while the name is gives way to the name, with a warning.
+- **Swath and sensor type:** from `swath_km` (centred on the track) or `near_km`/`far_km` (side-looking) if given,
+  else from the satellite's CEOS instrument: `instrument` if given, else the one reaching widest (a radar with known
+  incidence angles first). A radar with incidence angles in CEOS gets the band it can reach on its nominal side
+  (e.g. ALOS-2 PALSAR-2, 8-70 deg); an optical instrument gets its swath, centred, and so does a radar without
+  incidence angles, with a warning that it is not. CEOS gives the instrument swath, not how far a satellite can
+  tilt: for one that tilts to its target (PRISMA, EnMAP, very-high-resolution imagers) give `swath_km` as the width
+  it can reach. Without a CEOS swath the call asks for `swath_km`.
+- **Other fields:** `optical` (default from the instrument, else true), `descending_only`, `latency_h` (default 24).
+
+These satellites have no ESA plan, so their results are `geometric`. They have no repeat cycle either:
+`next_revisit_after` finds their revisits in the orbit, as the next passes of the next 30 days in the same
+direction over the same ground track (within 25 km). Each result lists under `defined_satellites` where each orbit
+and swath came from, with a warning when a `norad_id` does not match the name. A result without passes says why:
+passes at night (optical), passes under `min_coverage_pct`, and each satellite's closest usable pass, with how
+far its track was and how wide a swath would cover the area, or that all its passes near the area come in
+darkness (with their local solar time). The agent is told to widen `swath_km` only when the
+user says how far the satellite can tilt.
 
 ## Output files
 
@@ -171,6 +188,9 @@ The cache falls back to the system temp dir if the default is not writable.
   file, or when the file is over 2 days old; after a failed request it waits 15 minutes before asking again.
 - Orbits over 7 days old are named in `sources.orbits_age_warning` (pass times are less accurate); catalogue orbits
   over 14 days old are not used (`sources.orbits_too_old`). TLE lines given in a call are always used.
+- `orbitcast/data/ceos_missions.json` is committed and refreshed by hand (`python -m orbitcast.ceos`, from
+  https://ceos-capabilities.org/api, a beta API); a satellite launched since then is still found by name in the
+  saved orbits, without instrument data.
 - With no usable orbit data, `forecast_observations` still lists ESA's planned Sentinel-1/2 images (and says so in
   `warnings`); satellites defined in a call with `tle_line1`/`tle_line2` still work; Landsat and the other
   satellites return an error.

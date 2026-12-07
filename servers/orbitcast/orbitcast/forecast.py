@@ -91,6 +91,39 @@ def sources(provenance: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+def why_no_pass(skipped: dict[str, int], provenance: dict[str, Any], min_coverage_pct: float) -> str:
+    """
+    Why passes are missing, for a result without passes or with a satellite that has none: night passes, passes
+    below min_coverage_pct, each satellite's closest usable miss or that all its passes near
+    the area were dark; else that no usable pass came near.
+
+    Args:
+        skipped: skipped counts from predict_geometric.
+        provenance: its provenance ('nearest_miss', 'only_dark_passes').
+        min_coverage_pct: the coverage minimum used.
+    """
+    parts = []
+    if skipped.get("night"):
+        parts.append(f"{skipped['night']} passes were at night: an optical image needs daylight, a wider swath "
+                     "does not change that")
+    if skipped.get("below_min_coverage"):
+        parts.append(f"{skipped['below_min_coverage']} passes covered less than {min_coverage_pct:g}% of the area "
+                     "(lower min_coverage_pct to list them)")
+    for sat_name, miss in provenance.get("nearest_miss", {}).items():
+        parts.append(f"{sat_name}'s closest usable pass ({miss['time_utc']}) has its ground track "
+                     f"{miss['track_km_from_area']} km from the area, outside its swath. Tell the user; widen "
+                     "swath_km only if they say how far it can tilt (do not pick a width yourself): a swath "
+                     f"centred on the track would need about {miss['swath_km_to_cover']} km to cover the area")
+    for sat_name, dark in provenance.get("only_dark_passes", {}).items():
+        parts.append(f"all {dark['passes']} passes of {sat_name} near the area came in darkness (local solar time "
+                     f"{dark['local_solar_time']}), so none can give an optical image: say so, a longer window "
+                     "in the same season gives the same answer")
+    if not parts:
+        parts.append("No usable pass came near the area in this window (optical satellites count only daylight "
+                     "passes, descending_only drops ascending ones): try more days")
+    return "; ".join(parts) + "."
+
+
 def is_optical(p: dict[str, Any]) -> bool:
     """
     True for optical passes (the only ones the cloud forecast affects).
@@ -184,8 +217,11 @@ def passes(aoi: str, start: str = "", end: str = "", satellite_names: list[str] 
     g = parse_aoi(aoi)
     s, e = window(start, end, 7, days)
     found, skipped, prov = predict_geometric(g, s, e, satellite_names, min_coverage_pct)
-    return {"window": [_iso(s), _iso(e)], "aoi_km2": round(area_km2(g)), "passes": found, "skipped": skipped,
-            "sources": sources(prov)}
+    result = {"window": [_iso(s), _iso(e)], "aoi_km2": round(area_km2(g)), "passes": found, "skipped": skipped,
+              "sources": sources(prov)}
+    if (not found or prov.get("nearest_miss") or prov.get("only_dark_passes")) and (note := why_no_pass(skipped, prov, min_coverage_pct)):
+        result["note"] = note
+    return result
 
 
 def acquisition_plan(mission: str, aoi: str, start: str = "", end: str = "", days: float = 0) -> dict[str, Any]:
@@ -332,6 +368,8 @@ def forecast(aoi: str, start: str = "", end: str = "", missions: list[str] | Non
                       "next_pass": {k: mine[0][k] for k in keys if mine[0].get(k) is not None}}
         else:
             nxt[m] = {"none_in_window": True}
+    if (not found or prov.get("nearest_miss") or prov.get("only_dark_passes")) and (note := why_no_pass(skipped, prov, min_coverage_pct)):
+        warnings.append(note)
     return {"window": [_iso(s), _iso(e)], "next_by_mission": nxt, "timeline": found, "skipped": skipped,
             "warnings": warnings, "provenance": prov}
 

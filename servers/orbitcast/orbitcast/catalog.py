@@ -18,6 +18,7 @@ saved and never seen by another call.
     available_utc       expected download time: acquisition + the mission's latency (24 h by default)
 """
 
+import contextlib
 import datetime as dt
 import os
 import re
@@ -112,7 +113,7 @@ ESA_FALLBACK: dict[str, str] = {"SENTINEL-1C": "S1", "SENTINEL-1D": "S1", "SENTI
                                 "SENTINEL-2C": "S2"}
 OTHER_BUILTIN: dict[str, str] = {"LANDSAT 8": "LANDSAT", "LANDSAT 9": "LANDSAT"}
 # Fields that define a satellite's orbit or swath: an object with none of them only names a satellite.
-DEFINITION_FIELDS = ("norad_id", "tle_line1", "tle_line2", "swath_km", "near_km", "far_km")
+DEFINITION_FIELDS = ("norad_id", "tle_line1", "tle_line2", "swath_km", "near_km", "far_km", "instrument")
 RESERVED_MISSIONS: set[str] = {"S1", "S2", "LANDSAT"}  # a satellite defined in a call cannot use these
 
 # Satellite name -> mission. Mutated in place by refresh_catalog(), so every function sees the current catalogue.
@@ -250,16 +251,18 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
     """
     Check a satellite defined in a call and build its catalogue entries. ValueError on invalid input.
 
-    Returns (name, mission, sensor model, latency in hours, TLE lines, note on the orbit's source).
+    Returns (name, mission, sensor model, latency in hours, TLE lines, note on the orbit's and swath's source).
 
     Args:
-        spec: name; optional norad_id or tle_line1 + tle_line2 (else the name is looked up on CelesTrak);
-            swath_km or near_km + far_km; optional optical,
-            descending_only, latency_h, sensor, mission. No repeat cycle: next_revisit_after searches the orbit.
+        spec: name; optional norad_id or tle_line1 + tle_line2 (else the name is looked up: saved orbits, CEOS
+            names, CelesTrak); optional swath_km or near_km + far_km (else from the satellite's CEOS instrument,
+            `instrument` or the widest); optional optical, descending_only, latency_h, sensor, mission. No repeat
+            cycle: next_revisit_after searches the orbit.
     """
     from skyfield.api import EarthSatellite, load  # local: keeps the catalogue light to import
 
-    from .orbits import fetch_tle_by_name, fetch_tle_by_norad, norad_of  # local: orbits imports the catalogue
+    from . import ceos  # local: ceos imports the catalogue
+    from .orbits import fetch_tle_by_name, fetch_tle_by_norad, norad_of, saved_tle  # local: orbits imports it
 
     name = str(spec.get("name") or "").upper().strip()
     if not name:
@@ -267,14 +270,13 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
     if name in ACTIVE:
         raise ValueError(f"{name} is already in the catalogue and cannot be redefined: pass only its name.")
 
-    # Swath edges in km from the ground track (positive = right of the flight direction).
+    # Swath edges in km from the ground track (positive = right of the flight direction), if given.
     near_km, far_km, swath_km = spec.get("near_km"), spec.get("far_km"), spec.get("swath_km") or 0
     if near_km is None and far_km is None:
-        if not 0 < swath_km <= 3000:
-            raise ValueError(f"{name}: give swath_km (full swath width in km, 0-3000, centred on the ground "
-                             "track), or near_km and far_km for a side-looking sensor (km from the track, "
-                             "positive = right).")
-        near_km, far_km = -swath_km / 2, swath_km / 2
+        if swath_km and not 0 < swath_km <= 3000:
+            raise ValueError(f"{name}: swath_km is the full swath width in km, 0-3000, centred on the ground track.")
+        if swath_km:
+            near_km, far_km = -swath_km / 2, swath_km / 2
     elif near_km is None or far_km is None or not near_km < far_km or max(abs(near_km), abs(far_km)) > 3000:
         raise ValueError(f"{name}: near_km must be smaller than far_km (km from the ground track, positive = right "
                          "of the flight direction), both within +-3000 km.")
@@ -286,29 +288,53 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
     if latency_h < 0:
         raise ValueError(f"{name}: latency_h must be >= 0.")
 
-    # Orbit: the TLE lines given in the call, or CelesTrak by NORAD id, else by name.
+    # Orbit: the TLE lines given in the call, else by NORAD id, else by name (saved orbits, CEOS names, CelesTrak).
     norad_id = int(spec.get("norad_id") or 0)
     line1, line2 = str(spec.get("tle_line1") or "").strip(), str(spec.get("tle_line2") or "").strip()
-    if norad_id > 0:
-        celestrak_name, line1, line2 = fetch_tle_by_norad(norad_id)
-        note = {"name": name, "orbit": f"CelesTrak NORAD {norad_id}: {celestrak_name}"}
-        if not _same_satellite(name, celestrak_name):
-            note["warning"] = (f"NORAD {norad_id} is {celestrak_name} on CelesTrak, which does not look like "
-                               f"{name}. If it is another satellite, these results are wrong: leave norad_id out "
-                               "to look the name up, or check the id at https://celestrak.org/satcat/search.php.")
-    elif line1 or line2:
+    if line1 or line2:
         if not (line1.startswith("1 ") and line2.startswith("2 ") and len(line1) >= 69 and len(line2) >= 69):
             raise ValueError(f"{name}: tle_line1/tle_line2 must be the two 69-character TLE lines starting with "
                              "'1 ' and '2 '.")
+        note = {"name": name}
+    elif norad_id > 0:
+        by_name = None if saved_tle(norad_id=norad_id) else saved_tle(name=name)
+        if by_name:  # a NORAD id not among the saved active satellites, but the name is: the id was likely wrong
+            saved_name, line1, line2 = by_name
+            note = {"name": name, "orbit": f"NORAD {norad_of(line1)}: {saved_name} (found by name)",
+                    "warning": f"NORAD {norad_id} is not among the active satellites; the satellite named {name} "
+                               f"is NORAD {norad_of(line1)} and was used. Leave norad_id out unless the user "
+                               "gave it."}
+        else:
+            celestrak_name, line1, line2 = fetch_tle_by_norad(norad_id)
+            note = {"name": name, "orbit": f"NORAD {norad_id}: {celestrak_name}"}
+            if not _same_satellite(name, celestrak_name):
+                note["warning"] = (f"NORAD {norad_id} is {celestrak_name}, which does not look like {name}. If it "
+                                   "is another satellite, these results are wrong: leave norad_id out to look the "
+                                   "name up, or call find_satellite.")
     else:
-        celestrak_name, line1, line2 = fetch_tle_by_name(name)
-        note = {"name": name, "orbit": f"CelesTrak NORAD {norad_of(line1)}: {celestrak_name} (found by name)"}
+        found = saved_tle(name=name)
+        alias_norad = None if found else ceos.norad_for_name(name)
+        if alias_norad:  # a name CEOS knows, e.g. 'RADARSAT Constellation Mission 1' for RCM 1
+            with contextlib.suppress(ValueError):  # no orbit for that id: look the name up below
+                found = fetch_tle_by_norad(alias_norad)
+        sat_name, line1, line2 = found or fetch_tle_by_name(name)
+        note = {"name": name, "orbit": f"NORAD {norad_of(line1)}: {sat_name} (found by name)"}
     orbit = EarthSatellite(line1, line2, name, load.timescale(builtin=True))  # raises if the TLE cannot be read
-    if norad_id <= 0 and spec.get("tle_line1"):
-        note = {"name": name, "orbit": f"TLE given in the call, epoch {orbit.epoch.utc_strftime('%Y-%m-%d')}"}
+    if "orbit" not in note:
+        note["orbit"] = f"TLE given in the call, epoch {orbit.epoch.utc_strftime('%Y-%m-%d')}"
 
-    sensor_model = {"sensor": spec.get("sensor") or "user-defined", "near_km": float(near_km),
-                    "far_km": float(far_km), "repeat_days": 0, "optical": bool(spec.get("optical", True)),
+    # Swath and sensor type: as given, else from the satellite's CEOS instrument.
+    optical = spec.get("optical")
+    if near_km is None:
+        try:
+            near_km, far_km, ceos_optical, note["sensor"] = ceos.sensor_defaults(norad_of(line1), line2,
+                                                                                  str(spec.get("instrument") or ""))
+        except ValueError as ex:
+            raise ValueError(f"{name}: {ex}") from ex
+        optical = ceos_optical if optical is None else optical
+    sensor_model = {"sensor": spec.get("sensor") or spec.get("instrument") or "user-defined",
+                    "near_km": float(near_km), "far_km": float(far_km), "repeat_days": 0,
+                    "optical": True if optical is None else bool(optical),
                     "descending_only": bool(spec.get("descending_only", False))}
     return name, mission, sensor_model, latency_h, (line1, line2), note
 
@@ -329,12 +355,15 @@ def call_satellites(entries: list[str | dict[str, Any]] | None) -> Iterator[list
         return
     layer: dict[str, dict[str, Any]] = {"ACTIVE": {}, "SENSORS": {}, "LATENCY_H": {}, "TLES": {}, "NOTES": {}}
     names = []
+    catalogue_keys = {name_key(sat_name): sat_name for sat_name in ACTIVE}
     for entry in entries:
         if isinstance(entry, dict) and not any(entry.get(field) for field in DEFINITION_FIELDS):
-            entry = str(entry.get("name") or "")  # {"name": "SENTINEL-1C"} alone: the catalogue satellite
+            entry = str(entry.get("name") or "")  # {"name": ...} alone: a name, like a plain string
         if isinstance(entry, str):
-            names.append(entry.upper().strip())
-            continue
+            if name_key(entry) in catalogue_keys:  # 'Sentinel 1C' is the catalogue's SENTINEL-1C
+                names.append(catalogue_keys[name_key(entry)])
+                continue
+            entry = {"name": entry}  # any other satellite: its orbit and swath are looked up
         name, mission, sensor_model, latency_h, tle, note = _define_satellite(entry)
         if name in layer["ACTIVE"]:
             raise ValueError(f"{name} is defined twice.")

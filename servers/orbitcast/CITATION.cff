@@ -9,8 +9,9 @@ abstract: >-
   whether an optical image is likely to be cloud-free, when the product can be
   downloaded, and which areas will be imaged in a time window. It uses open
   data only: CelesTrak orbital elements propagated with SGP4, ESA Sentinel-1
-  and Sentinel-2 acquisition-plan KML files, and the Open-Meteo cloud-cover
-  forecast. No credentials are required.
+  and Sentinel-2 acquisition-plan KML files, the Open-Meteo cloud-cover
+  forecast, and satellite names and instruments from the CEOS MIM database.
+  No credentials are required.
 authors:
   - given-names: Cristopher
     family-names: Castro Traba
@@ -26,3 +27,14 @@ keywords:
   - cloud-forecast
 license: Apache-2.0
 repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/orbitcast
+references:
+  - type: database
+    title: CEOS MIM Database
+    authors:
+      - name: Committee on Earth Observation Satellites (CEOS)
+    url: https://database.eohandbook.com
+    license: CC-BY-4.0
+    notes: >-
+      Satellite names, NORAD ids and imaging instruments (swath, radar look side
+      and incidence angles), saved in orbitcast/data/ceos_missions.json from
+      https://ceos-capabilities.org/api.

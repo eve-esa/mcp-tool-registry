@@ -46,6 +46,15 @@ TLE = ("1 41335U 16011A   26337.22951453  .00000064  00000+0  44627-4 0  9993",
 SPEC = {"name": "SAT-TEST", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km": 1270}
 
 
+@pytest.fixture(autouse=True)
+def offline(monkeypatch, tmp_path):
+    """No saved orbits, and CelesTrak marked as just failed, so no test reaches it."""
+    from orbitcast import orbits
+    monkeypatch.setattr(orbits, "SNAPSHOT_FILE", tmp_path / "no_image_file.json")
+    monkeypatch.setattr(orbits, "CACHE", tmp_path / "no_cache")
+    monkeypatch.setattr(orbits, "_LAST_FAILURE", {"ts": orbits.time.time(), "error": "offline (unit tests)"})
+
+
 
 # ---------- Inputs ----------
 def test_aoi_bbox_point_and_place_name():
@@ -95,7 +104,7 @@ def test_call_satellites_are_isolated_across_threads():
 
 
 @pytest.mark.parametrize("spec, message", [
-    ({"name": "X", "tle_line1": TLE[0], "tle_line2": TLE[1]}, "swath_km"),
+    ({"name": "X", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km": 5000}, "swath_km is the full swath"),
     ({"name": "X", "swath_km": 100}, "norad_id"),
     ({"name": "X", "swath_km": 100, "tle_line1": "1 bad", "tle_line2": "2 bad"}, "69-character"),
     ({**SPEC, "name": "LANDSAT 9"}, "already in the catalogue"),
@@ -124,7 +133,7 @@ def test_orbit_source_is_reported_and_a_wrong_id_flagged(monkeypatch):
     monkeypatch.setattr(orbits, "fetch_tle_by_norad", lambda norad_id: ("ISS (ZARYA)", *TLE))
     with catalog.call_satellites([{**SPEC, "tle_line1": "", "tle_line2": "", "norad_id": 25544}]):
         note = catalog.call_notes()[0]
-    assert note["orbit"] == "CelesTrak NORAD 25544: ISS (ZARYA)" and "does not look like SAT-TEST" in note["warning"]
+    assert note["orbit"] == "NORAD 25544: ISS (ZARYA)" and "does not look like SAT-TEST" in note["warning"]
     with catalog.call_satellites([SPEC]):
         assert catalog.call_notes() == [{"name": "SAT-TEST", "orbit": "TLE given in the call, epoch 2026-12-03"}]
     assert catalog._same_satellite("SAOCOM-1A", "SAOCOM 1A") and not catalog._same_satellite("PRISMA", "ISS (ZARYA)")
@@ -143,16 +152,17 @@ def test_orbit_is_looked_up_by_name(monkeypatch):
     monkeypatch.setattr(orbits, "_celestrak_gp", celestrak)
     monkeypatch.setattr(orbits, "_NAME_TLES", {})
     with catalog.call_satellites([{"name": "SAOCOM-1A", "near_km": 200, "far_km": 520, "optical": False}]):
-        assert catalog.call_notes()[0]["orbit"] == "CelesTrak NORAD 41335: SAOCOM 1A (found by name)"
+        assert catalog.call_notes()[0]["orbit"] == "NORAD 41335: SAOCOM 1A (found by name)"
     with pytest.raises(ValueError, match=r"no satellite named SAOCOM-1C; close names: \['SAOCOM 1A \(NORAD 41335"):
         orbits.fetch_tle_by_name("SAOCOM-1C")
     with pytest.raises(ValueError, match="lists no satellite named PRISMA. Give its norad_id"):
         orbits.fetch_tle_by_name("PRISMA")
-    assert queries[0] == {"NAME": "SAOCOM"}
+    # CEOS knows the name: its NORAD id (43641) is asked first; CelesTrak has none here, so the name is searched
+    assert queries[:2] == [{"CATNR": 43641}, {"NAME": "SAOCOM"}]
 
 
-def test_unknown_name_is_rejected():
-    with pytest.raises(ValueError, match="Unknown satellites"), catalog.call_satellites(["SAT-NOPE"]):
+def test_unknown_name_points_to_find_satellite():
+    with pytest.raises(ValueError, match="Call find_satellite"), catalog.call_satellites(["SAT-NOPE"]):
         pass
 
 
@@ -402,3 +412,98 @@ def test_celestrak_csv_becomes_tle_lines_also_for_six_digit_ids():
     assert tles["FLOCK 4J-12"][0].startswith("1 A1287U 26227DA")
     assert [orbits.norad_of(line1) for line1, _ in tles.values()] == [25994, 101287]
     assert orbits._parse_gp_csv("No GP data found") == {}
+
+
+# ---------- find_satellite, CEOS instruments, explanations when there is no pass ----------
+RCM_TLE = (TLE[0].replace("41335", "44322"), TLE[1].replace("41335", "44322"))
+CEOS_MISSIONS = (
+    {"mission": "RCM-1", "full_name": "RADARSAT CONSTELLATION MISSION-1", "norad_id": 44322,
+     "status": "Operational (nominal)",
+     "instruments": [{"name": "SAR (RCM)", "type": "radar", "swath_km": 500, "incidence_deg": [17.3, 60.35],
+                      "look": "right"}]},
+    {"mission": "CBERS-4A", "full_name": "China Brazil Earth Resources Satellite - 4A", "aka": ["ZY-01-4A"],
+     "norad_id": 44883, "status": "Operational (extended)",
+     "instruments": [{"name": "MUX (CBERS-4A)", "type": "optical", "swath_km": 90},
+                     {"name": "WFI (CBERS-4A)", "type": "optical", "swath_km": 690}]},
+    {"mission": "EnMAP", "norad_id": 52159, "status": "Operational (extended)",
+     "instruments": [{"name": "HSI", "type": "optical"}]},
+    {"mission": "STELLA", "norad_id": 22824, "status": "Operational (extended)", "instruments": []},
+    {"mission": "NISAR", "norad_id": 65053, "status": "Operational (nominal)",
+     "instruments": [{"name": "L-band SAR (NISAR)", "type": "radar", "swath_km": 240, "incidence_deg": [34, 47],
+                      "look": "left"},
+                     {"name": "S-band SAR (NISAR)", "type": "radar", "swath_km": 244, "look": "left"}]},
+)
+
+
+@pytest.fixture
+def ceos_and_saved(monkeypatch):
+    """Three CEOS missions; saved orbits holding RCM 1 only. Returns the ceos module."""
+    from orbitcast import ceos, orbits
+    monkeypatch.setattr(ceos, "_missions", lambda: CEOS_MISSIONS)
+    monkeypatch.setattr(orbits, "load_tles", lambda: ({"RCM 1": RCM_TLE}, {}))
+    return ceos
+
+
+def test_find_satellite_by_other_name_part_or_id(ceos_and_saved):
+    ceos = ceos_and_saved
+    for query in ("RADARSAT Constellation Mission 1", "radarsat", "44322", "rcm-1",
+                  "RADARSAT Constellation Mission RCM-1"):  # the last one: a known name inside the query
+        assert len(ceos.find(query)["matches"]) == 1  # not STELLA, a word inside CONSTELLATION
+        match = ceos.find(query)["matches"][0]
+        assert match["name"] == "RCM 1" and match["norad_id"] == 44322 and match["orbit"] == "saved"
+    assert "reaches" in match["instruments"][0]["swath"]  # radar: the band it can reach, from the saved orbit
+    cbers = ceos.find("ZY-01-4A")["matches"][0]
+    assert cbers["orbit"].startswith("not saved") and [i["name"] for i in cbers["instruments"]][1] == "WFI (CBERS-4A)"
+    assert "do not guess" in ceos.find("NOTASATELLITE")["note"]
+
+
+def test_name_only_satellite_gets_its_ceos_instrument(ceos_and_saved):
+    with catalog.call_satellites(["RADARSAT Constellation Mission 1"]) as names:
+        sensor = catalog.SENSORS[catalog.ACTIVE[names[0]]]
+        note = catalog.call_notes()[0]
+    assert note["orbit"] == "NORAD 44322: RCM 1 (found by name)" and "SAR (RCM): radar, reaches" in note["sensor"]
+    assert 0 < sensor["near_km"] < sensor["far_km"] and sensor["optical"] is False  # right-looking radar band
+
+
+def test_ceos_swath_choice_and_gaps(ceos_and_saved):
+    ceos = ceos_and_saved
+    near, far, optical, text = ceos.sensor_defaults(44883, TLE[1])
+    assert (near, far, optical) == (-345, 345, True) and "other instruments: MUX (CBERS-4A) 90 km" in text
+    assert ceos.sensor_defaults(44883, TLE[1], "mux")[:2] == (-45, 45)
+    with pytest.raises(ValueError, match="no instrument 'LISS'"):
+        ceos.sensor_defaults(44883, TLE[1], "LISS")
+    with pytest.raises(ValueError, match="CEOS gives no swath for EnMAP"):
+        ceos.sensor_defaults(52159, TLE[1])
+    with pytest.raises(ValueError, match="no instrument data"):
+        ceos.sensor_defaults(99999, TLE[1])
+    # A radar with known incidence angles wins over a slightly wider one without them, which would be centred.
+    near, far, optical, text = ceos.sensor_defaults(65053, TLE[1])
+    assert far < 0 and optical is False and text.startswith("L-band SAR (NISAR): radar, reaches 4")
+    assert "taken as centred" in ceos.sensor_defaults(65053, TLE[1], "S-band")[3]
+
+
+def test_a_wrong_norad_id_gives_way_to_the_saved_name(ceos_and_saved):
+    with catalog.call_satellites([{"name": "RCM 1", "norad_id": 44401, "swath_km": 100}]):
+        note = catalog.call_notes()[0]
+    assert note["orbit"].startswith("NORAD 44322: RCM 1") and "NORAD 44401 is not among" in note["warning"]
+
+
+def test_committed_ceos_file_has_radar_angles():
+    from orbitcast import ceos
+    ceos._missions.cache_clear()
+    alos = ceos.mission_by_norad(39766)
+    assert alos and alos["mission"] == "ALOS-2"
+    assert any(i["type"] == "radar" and i.get("incidence_deg") for i in alos["instruments"])
+
+
+def test_no_pass_is_explained():
+    miss = {"time_utc": "t", "track_km_from_area": 120, "swath_km_to_cover": 260}
+    note = forecast.why_no_pass({"night": 3, "below_min_coverage": 1}, {"nearest_miss": {"SAT-TEST": miss}}, 10)
+    assert "3 passes were at night" in note and "less than 10%" in note and "about 260 km" in note
+    assert "do not pick a width yourself" in note
+    assert "No usable pass came near" in forecast.why_no_pass({}, {}, 10)
+    dark = forecast.why_no_pass({}, {"only_dark_passes": {"SAT-TEST": {"passes": 2, "local_solar_time": "18:10"}}}, 10)
+    assert "all 2 passes of SAT-TEST near the area came in darkness (local solar time 18:10)" in dark
+    with catalog.call_satellites([{**SPEC, "swath_km": 1}]) as names:  # a 1 km swath misses the area
+        result = forecast.passes("-0.38,39.47", days=3, satellite_names=names)
+    assert result["passes"] or "outside its swath" in result["note"]

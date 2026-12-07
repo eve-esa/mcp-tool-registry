@@ -135,7 +135,8 @@ def _celestrak_gp(params: dict[str, Any], what: str) -> dict[str, tuple[str, str
         params: query, e.g. {"CATNR": 44072} or {"NAME": "PRISMA"}.
         what: what is looked up, for the error message, e.g. 'NORAD id 44072'.
     """
-    advice = "Try again later, or pass tle_line1/tle_line2. Do not query CelesTrak yourself."
+    advice = ("Call find_satellite to check the name or id; else try again later, or use TLE lines the user "
+              "gives (tle_line1/tle_line2). Do not query CelesTrak yourself.")
     if down := _celestrak_down():
         raise ValueError(f"No orbit data for {what}: {down}. {advice}")
     try:
@@ -150,6 +151,25 @@ def _celestrak_gp(params: dict[str, Any], what: str) -> dict[str, tuple[str, str
     return _parse_gp_csv(response.text)
 
 
+def saved_tle(name: str = "", norad_id: int = 0) -> tuple[str, str, str] | None:
+    """
+    (saved name, line1, line2) of a satellite in the saved orbits (load_tles()), or None; never asks CelesTrak.
+
+    Args:
+        name: compared without case, spaces or punctuation ('KOMPSAT-3A' finds 'KOMPSAT 3A').
+        norad_id: NORAD id, read from TLE line 1; used instead of the name when given.
+    """
+    try:
+        saved = load_tles()[0]
+    except Exception:  # nothing saved and CelesTrak unreachable
+        return None
+    wanted = name_key(name)
+    for sat_name, (line1, line2) in saved.items():
+        if (norad_of(line1) == int(norad_id)) if norad_id else (wanted and name_key(sat_name) == wanted):
+            return sat_name, line1, line2
+    return None
+
+
 def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
     """
     Current TLE of one satellite: (CelesTrak name, line1, line2).
@@ -160,10 +180,8 @@ def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
     Args:
         norad_id: NORAD catalogue id of the satellite.
     """
-    with contextlib.suppress(Exception):  # no saved orbits: ask CelesTrak below
-        for sat_name, (line1, line2) in load_tles()[0].items():
-            if norad_of(line1) == int(norad_id):
-                return sat_name, line1, line2
+    if saved := saved_tle(norad_id=norad_id):
+        return saved
     cached = _NORAD_TLES.get(norad_id)
     if cached and time.time() - cached[0] < TLE_CACHE_TTL_S:
         return cached[1]
@@ -189,10 +207,8 @@ def fetch_tle_by_name(name: str) -> tuple[str, str, str]:
         name: satellite name, e.g. 'PRISMA'.
     """
     wanted = name_key(name)
-    with contextlib.suppress(Exception):  # no saved orbits: ask CelesTrak below
-        for sat_name, (line1, line2) in load_tles()[0].items():
-            if name_key(sat_name) == wanted:
-                return sat_name, line1, line2
+    if saved := saved_tle(name=name):
+        return saved
     cached = _NAME_TLES.get(wanted)
     if cached and time.time() - cached[0] < TLE_CACHE_TTL_S:
         return cached[1]
@@ -422,6 +438,28 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
     coarse_times = TS.tt_jd(window_start.tt + np.arange(n_coarse) * SCREEN_STEP_S / 86400)
 
     passes, skipped = [], {}
+    nearest_miss: dict[str, dict[str, Any]] = {}  # per satellite, the usable pass whose track came closest
+    dark: dict[str, list[float]] = {}  # per satellite, local solar hour of each pass near the AOI in darkness (optical)
+
+    def note_dark(sat_name: str, when: dt.datetime) -> None:
+        """Remember an optical pass near the AOI that came in darkness, by its local solar hour."""
+        dark.setdefault(sat_name, []).append((when.hour + when.minute / 60 + center_lon / 15) % 24)
+
+    def note_miss(sat_name: str, sensor: dict[str, Any], times: Any, lat: np.ndarray, lon: np.ndarray,
+                  dist_km: np.ndarray) -> None:
+        """Remember a pass that missed the AOI if the sensor would acquire it and it came closest so far."""
+        closest = int(np.clip(np.argmin(dist_km), 1, len(dist_km) - 2))
+        when = times[closest].utc_datetime().replace(microsecond=0)
+        if sensor["optical"] and sun_elevation_deg(when, center_lat, center_lon) <= 0:
+            note_dark(sat_name, when)
+            return
+        if sensor["descending_only"] and lat[closest + 1] > lat[closest - 1]:
+            return
+        off_km = max(float(dist_km[closest]) - aoi_radius_km, 0.0)  # track to the AOI's farthest-reaching edge
+        if sat_name not in nearest_miss or off_km < nearest_miss[sat_name]["track_km_from_area"]:
+            nearest_miss[sat_name] = {"time_utc": _iso(when), "track_km_from_area": round(off_km),
+                                      "swath_km_to_cover": round(2 * (float(dist_km[closest]) + aoi_radius_km))}
+
     for sat_name, orbit in orbits.items():
         mission = ACTIVE[sat_name]
         sensor = SENSORS[mission]
@@ -447,7 +485,10 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
             lat, lon = ground_point.latitude.degrees, ground_point.longitude.degrees
             alt_km = wgs84.height_of(positions).km
             dist_km = haversine_km(lat, lon, center_lat, center_lon)
-            if dist_km.min() >= reach_km or len(dist_km) < 3:
+            if len(dist_km) < 3:
+                continue
+            if dist_km.min() >= reach_km:
+                note_miss(sat_name, sensor, fine_times, lat, lon, dist_km)
                 continue
 
             # Swath over the track points within reach (track direction from the neighbouring points).
@@ -460,6 +501,10 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
             overlap = swath.intersection(aoi)
             coverage_pct = 100 * area_km2(overlap, center_lon) / aoi_area if not overlap.is_empty else 0.0
             if coverage_pct < min_coverage_pct:
+                if coverage_pct > 0:
+                    skipped["below_min_coverage"] = skipped.get("below_min_coverage", 0) + 1
+                else:
+                    note_miss(sat_name, sensor, fine_times, lat, lon, dist_km)
                 continue
 
             # Pass time = closest approach to the AOI centre; direction and geometry at that moment.
@@ -474,6 +519,8 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
             # Passes the sensor does not acquire: optical at night, or ascending for descending-only sensors.
             reason = ("night" if sensor["optical"] and sun_elev <= 0 else
                       "ascending_not_acquired" if sensor["descending_only"] and ascending else None)
+            if reason == "night":
+                note_dark(sat_name, pass_time)
             if reason and not include_unusable:
                 skipped[reason] = skipped.get(reason, 0) + 1
                 continue
@@ -508,6 +555,16 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
                                          "latency_h": dict(LATENCY_H)},
                   "swath_km": {mission: [round(model["near_km"]), round(model["far_km"])]
                                for mission, model in SENSORS.items()}}
+    with_pass = {overpass["satellite"] for overpass in passes}
+    misses = {sat_name: miss for sat_name, miss in nearest_miss.items() if sat_name not in with_pass}
+    if misses:
+        provenance["nearest_miss"] = misses
+    # e.g. a dawn-dusk orbit: 'about 06:00, 18:00' (to the half hour)
+    dark_only = {sat_name: {"passes": len(hours), "local_solar_time": "about " + ", ".join(
+                     f"{int(h) % 24:02d}:{int(h % 1 * 60):02d}" for h in sorted({round(h * 2) / 2 for h in hours}))}
+                 for sat_name, hours in dark.items() if sat_name not in with_pass and sat_name not in misses}
+    if dark_only:
+        provenance["only_dark_passes"] = dark_only
     return passes, skipped, provenance
 
 

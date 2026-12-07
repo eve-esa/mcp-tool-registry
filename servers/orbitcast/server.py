@@ -5,9 +5,9 @@ Forecasts future Earth-observation acquisitions: when a satellite will image an 
 it, whether an optical image will be clear, when it can be downloaded, and which areas will be imaged in a time
 window.
 
-Sentinel-1/2 are discovered from ESA's plans and Landsat 8/9 is built in. Any other satellite can be defined in
-the `satellites` argument of a call (name, plus its swath; the orbit comes from CelesTrak); it is used for that call only and
-nothing is stored.
+Sentinel-1/2 are discovered from ESA's plans and Landsat 8/9 is built in. Any other satellite can be used in
+the `satellites` argument of a call, for that call only: find_satellite gives its name; the orbit comes from
+CelesTrak and the swath from its CEOS instrument (orbitcast/ceos.py), unless the call sets them.
 
 This file is the MCP interface only. One function per tool, with the docstring the model reads. The rest
 is in the orbitcast/ folder.
@@ -19,6 +19,7 @@ Tools:
     get_acquisition_plan     ESA's scheduled data takes
     next_revisit_after       same-geometry revisits of a reference scene
     list_eo_satellites       the satellite catalogue
+    find_satellite           look any satellite up by name or NORAD id (orbit saved? instruments, swath)
 
 At start-up the server downloads the orbit data and ESA's plans in the background (warm-up), so the first
 call does not wait for them.
@@ -57,7 +58,7 @@ import sys
 import threading
 
 from fastmcp import FastMCP
-from orbitcast import catalog, coverage, forecast, geojson, orbits
+from orbitcast import catalog, ceos, coverage, forecast, geojson, orbits
 from pydantic import BaseModel, Field
 
 logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -69,7 +70,8 @@ INSTRUCTIONS = (
     "(forecast_observations), which areas will be imaged in a time window (observed_areas), and when each image "
     "can be downloaded. Every result has a confidence label: planned (in ESA's plan), geometric (not confirmed), "
     "likely_usable / cloudy (optical only). Use days=N for 'the next N days'; do not guess dates. Areas are "
-    "coordinates, not place names. Other satellites can be defined per call in the satellites argument."
+    "coordinates, not place names. Other satellites can be used per call in the satellites argument: call "
+    "find_satellite first for their exact name; never guess a NORAD id or a swath."
 )
 
 
@@ -97,15 +99,18 @@ mcp = FastMCP("OrbitCast", instructions=INSTRUCTIONS, lifespan=_lifespan)
 class SatelliteSpec(BaseModel):
     """A satellite not in the catalogue, for this call only (results are 'geometric')."""
 
-    name: str = Field(description='e.g. "SENTINEL-3A"')
-    norad_id: int = Field(0, description="only if known for sure; leave out to look the name up on CelesTrak")
+    name: str = Field(description='the name find_satellite gives, e.g. "ALOS 2"')
+    norad_id: int = Field(0, description="only from find_satellite or the user, never guessed; the name is enough")
     tle_line1: str = Field("", description="with tle_line2, only TLE lines the user gave; never write them")
     tle_line2: str = ""
-    swath_km: float = Field(0.0, description="full swath width, centred on the track; for a satellite that "
-                                             "tilts to its target, the width it can reach")
+    instrument: str = Field("", description="which instrument's swath to use (see find_satellite); default the "
+                                           "widest")
+    swath_km: float = Field(0.0, description="only to override the known swath, or when find_satellite lists none: "
+                                             "full width, centred on the track; for a satellite that tilts to its "
+                                             "target, the width it can reach")
     near_km: float | None = Field(None, description="SAR instead of swath_km: near edge, km right of track")
     far_km: float | None = Field(None, description="far edge, km right of track")
-    optical: bool = Field(True, description="false for radar")
+    optical: bool | None = Field(None, description="false for radar; default from the instrument, else true")
     descending_only: bool = False
     latency_h: float = Field(24.0, description="hours to download")
 
@@ -163,7 +168,8 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", days: int = 
         days: window length from start, e.g. 7 for 'the next 7 days' (default 10).
         missions: any of "S1", "S2", "LANDSAT" (default all).
         satellites: added to missions; given alone, only these. Each entry is a catalogue name, e.g.
-            "SENTINEL-1C", or a satellite object, e.g. {"name": "SENTINEL-3A", "swath_km": 1270}.
+            "SENTINEL-1C", or the name find_satellite gives for any other satellite, e.g. "ALOS 2" (its swath and
+            sensor type are filled in), or an object to set them, e.g. {"name": "ENMAP", "swath_km": 750}.
         max_cloud_pct: cloud threshold for likely_usable (default 30).
         min_coverage_pct: ignore passes covering less of the area (default 20).
         save_map: also save the footprint map (GeoJSON + PNG).
@@ -195,7 +201,8 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         days: window length, e.g. 1 for 'tomorrow', 7 for 'this week' (max 10 with a region).
         missions: any of "S1", "S2", "LANDSAT" (default all).
         satellites: added to missions; given alone, only these. Each entry is a catalogue name, e.g.
-            "SENTINEL-1C", or a satellite object, e.g. {"name": "SENTINEL-3A", "swath_km": 1270}.
+            "SENTINEL-1C", or the name find_satellite gives for any other satellite, e.g. "ALOS 2" (its swath and
+            sensor type are filled in), or an object to set them, e.g. {"name": "ENMAP", "swath_km": 750}.
         filename: optional map file name.
     """
     return _run(coverage.observed_areas, region, start, days, missions, filename=filename, satellites=satellites)
@@ -215,8 +222,9 @@ def predict_passes(aoi: str, start: str = "", end: str = "", days: int = 0,
         start: ISO-8601 UTC start; leave empty for now.
         end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
         days: window length from start (default 7).
-        satellites: default every catalogue satellite. Each entry is a catalogue name, e.g. "SENTINEL-1C", or a
-            satellite object, e.g. {"name": "SENTINEL-3A", "swath_km": 1270}.
+        satellites: default every catalogue satellite. Each entry is a catalogue name, e.g. "SENTINEL-1C", or the
+            name find_satellite gives for any other satellite, e.g. "ALOS 2" (its swath and sensor type are filled
+            in), or an object to set them, e.g. {"name": "ENMAP", "swath_km": 750}.
         min_coverage_pct: drop passes covering less of the area (default 10).
     """
     return _run(forecast.passes, aoi, start, end, min_coverage_pct=min_coverage_pct, days=days,
@@ -250,8 +258,8 @@ def next_revisit_after(satellite: str | SatelliteSpec, reference_time_utc: str, 
     next 30 days in the same direction over the same ground track.
 
     Args:
-        satellite: platform of the reference scene: a catalogue name, e.g. "SENTINEL-1C", or a satellite object
-            as in forecast_observations.
+        satellite: platform of the reference scene: a catalogue name, e.g. "SENTINEL-1C", or any other
+            satellite as in forecast_observations.
         reference_time_utc: sensing time of the reference scene, ISO-8601 UTC (required).
         aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
             e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
@@ -270,14 +278,28 @@ def list_eo_satellites() -> str:
     """
     The satellites OrbitCast forecasts without extra input: the Sentinel-1/2 units ESA currently plans for and
     Landsat 8/9, with sensor, swath, repeat cycle, download latency and the age of the orbit data. Any other
-    satellite can be defined per call in the satellites argument.
+    satellite can be used per call in the satellites argument (find_satellite gives its name).
     """
     return _run(forecast.catalogue)
 
 
+@mcp.tool()
+def find_satellite(query: str) -> str:
+    """
+    Look a satellite up by name, other name or NORAD id, before using any satellite outside the catalogue: the
+    exact name to pass in satellites, its NORAD id, status, whether its orbit is saved, and its imaging
+    instruments with their swath (radar: the band it can reach). Never guess a NORAD id or a swath: use this.
+    Names and instruments come from the CEOS MIM database, orbits from CelesTrak.
+
+    Args:
+        query: a name or part of one, e.g. "RADARSAT", "KOMPSAT-3A", "EnMAP", or a NORAD id, e.g. "44322".
+    """
+    return _run(ceos.find, query)
+
+
 # The tool functions
 TOOLS = [forecast_observations, observed_areas, predict_passes, get_acquisition_plan, next_revisit_after,
-         list_eo_satellites]
+         list_eo_satellites, find_satellite]
 
 
 if __name__ == "__main__":
