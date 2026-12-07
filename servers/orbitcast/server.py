@@ -23,7 +23,8 @@ Tools:
 At start-up the server downloads the orbit data and ESA's plans in the background (warm-up), so the first
 call does not wait for them.
 
-Data (open, no credentials): CelesTrak GP (TLE), sentinels.copernicus.eu acquisition plans, Open-Meteo.
+Data (open, no credentials): CelesTrak GP (TLE, saved in the image at build), sentinels.copernicus.eu acquisition
+plans, Open-Meteo.
 
 observed_areas and forecast_observations(save_map=True) write a GeoJSON file and a PNG preview outside this folder
 and list their absolute paths under "files" in the JSON. The launcher (shared/eve_mcp_runtime) attaches those

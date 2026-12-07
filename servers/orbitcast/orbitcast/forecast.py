@@ -77,8 +77,9 @@ def sources(provenance: dict[str, Any]) -> dict[str, Any]:
     """
     summary: dict[str, Any] = {}
     if provenance.get("tle_fetched_utc"):
-        summary["orbits"] = f"CelesTrak TLE (SGP4), fetched {provenance['tle_fetched_utc']}"
-    for key in ("warning", "no_orbit_data"):
+        saved = " (saved in the image)" if provenance.get("tle_saved_in") == "image" else ""
+        summary["orbits"] = f"CelesTrak TLE (SGP4), fetched {provenance['tle_fetched_utc']}{saved}"
+    for key in ("warning", "no_orbit_data", "too_old", "age_warning"):
         if provenance.get(key):
             summary["orbits_" + key] = provenance[key]
     horizons = {sat: horizon for mission in ("S1", "S2")
@@ -148,7 +149,10 @@ def merge(geo: list[dict[str, Any]], takes: list[dict[str, Any]], horizon: dict[
 
 def catalogue() -> dict[str, Any]:
     """Satellites that can be forecast now, with source, sensor model and TLE age (list_eo_satellites tool)."""
-    sats, prov = satellites()
+    try:
+        sats, prov = satellites()
+    except RuntimeError as ex:  # no orbit data at all: still list the catalogue, none can be forecast
+        sats, prov = {}, {"warning": str(ex)}
     now = dt.datetime.now(UTC)
     rows = []
     for n in sorted(ACTIVE):

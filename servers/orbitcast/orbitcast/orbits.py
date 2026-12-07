@@ -2,11 +2,15 @@
 Orbits: where each satellite will be and which ground it can image. Results here are 'geometric': the satellite
 can image the area, but no acquisition is confirmed.
 
-    load_tles                        orbital elements from CelesTrak (CSV, kept as TLE lines), cached 6 h in CACHE/tles.json
-                                     (stale copy used if CelesTrak is down)
+    load_tles                        orbits of all active satellites: the file saved in the image at build time
+                                     (orbitcast/snapshot.py) while under 2 days old, else CelesTrak (CSV, kept as TLE
+                                     lines, cached 6 h in CACHE/tles.json), else the newest saved copy, with a warning
     fetch_tle_by_norad               TLE of one satellite by NORAD id, for satellites defined in a call: from
                                      the load_tles() set if there, else CelesTrak (cached 6 h in memory)
-    satellites                       TLEs -> skyfield EarthSatellite objects for the catalogue
+    satellites                       TLEs -> skyfield EarthSatellite objects for the catalogue; orbits older than
+                                     7 days are flagged, older than 14 days are not used
+
+After a failed CelesTrak request, CelesTrak is not asked again for 15 minutes, so calls do not keep waiting on it.
     predict_geometric                overpasses of an AOI: SGP4 positions (60 s screening, 10 s refinement), swath
                                      polygon from the sensor model, % of the AOI covered; optical night and
                                      ascending passes are skipped
@@ -22,6 +26,7 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -55,7 +60,16 @@ TS = load.timescale(builtin=True)  # skyfield timescale; builtin leap-second tab
 
 # ---------- TLEs ----------
 CELESTRAK_GP = "https://celestrak.org/NORAD/elements/gp.php"  # CelesTrak query endpoint for current orbits
+CELESTRAK_QUERY = {"GROUP": "active", "FORMAT": "csv"}  # every active satellite, one request
+CELESTRAK_TIMEOUT = httpx.Timeout(60, connect=10)  # a server that does not answer fails in 10 s, not 60
 TLE_CACHE_TTL_S = 6 * 3600  # TLEs are re-downloaded after 6 h
+# Written at image build (python -m orbitcast.snapshot). The daily rebuild keeps it under a day old; older than
+# SNAPSHOT_FRESH_S means the rebuilds are failing, so CelesTrak is asked first.
+SNAPSHOT_FILE = Path(__file__).resolve().parent / "data" / "orbits_snapshot.json"
+SNAPSHOT_FRESH_S = 2 * 86400
+RETRY_AFTER_S = 15 * 60  # after a failed CelesTrak request, do not ask again for 15 min
+ORBIT_WARN_AGE_DAYS = 7  # pass times start to drift
+ORBIT_MAX_AGE_DAYS = 14  # catalogue orbits older than this are not used
 SCREEN_STEP_S = 60  # predict_geometric: coarse time step to find when a satellite is near the AOI
 REFINE_STEP_S = 10  # predict_geometric: fine time step around each approach
 
@@ -66,7 +80,8 @@ def _parse_gp_csv(text: str) -> dict[str, tuple[str, str]]:
 
     CelesTrak has no TLE for catalogue numbers above 99999 (objects catalogued since July 2026), only CSV. sgp4
     writes the TLE lines from each row, with such numbers in the Alpha-5 form ('A1287' = 101287), which skyfield
-    reads. Rows sgp4 cannot read are skipped.
+    reads. Rows sgp4 cannot read are skipped. A name already taken by another satellite gets its NORAD id added,
+    'NAME [NORAD]', so no satellite is lost.
 
     Args:
         text: CSV as returned by CelesTrak with FORMAT=csv (a header row, then one row per satellite).
@@ -76,8 +91,26 @@ def _parse_gp_csv(text: str) -> dict[str, tuple[str, str]]:
         with contextlib.suppress(KeyError, ValueError):
             satrec = Satrec()
             omm.initialize(satrec, row)
-            tles[row["OBJECT_NAME"].strip().upper()] = exporter.export_tle(satrec)
+            name = row["OBJECT_NAME"].strip().upper()
+            tles[f"{name} [{satrec.satnum}]" if name in tles else name] = exporter.export_tle(satrec)
     return tles
+
+
+_LAST_FAILURE: dict[str, Any] = {"ts": 0.0, "error": ""}  # last failed CelesTrak request, for RETRY_AFTER_S
+
+
+def _celestrak_down() -> str:
+    """Why CelesTrak is not asked now ('' if it can be): it failed less than RETRY_AFTER_S ago."""
+    if time.time() - _LAST_FAILURE["ts"] >= RETRY_AFTER_S:
+        return ""
+    retry = dt.datetime.fromtimestamp(_LAST_FAILURE["ts"] + RETRY_AFTER_S, UTC).strftime("%H:%M UTC")
+    return f"CelesTrak unreachable ({_LAST_FAILURE['error']}); not asked again before {retry}"
+
+
+def _celestrak_failed(error: Exception) -> str:
+    """Record a failed CelesTrak request; returns the error's short form."""
+    _LAST_FAILURE.update(ts=time.time(), error=type(error).__name__)
+    return _LAST_FAILURE["error"]
 
 
 def norad_of(line1: str) -> int:
@@ -102,16 +135,18 @@ def _celestrak_gp(params: dict[str, Any], what: str) -> dict[str, tuple[str, str
         params: query, e.g. {"CATNR": 44072} or {"NAME": "PRISMA"}.
         what: what is looked up, for the error message, e.g. 'NORAD id 44072'.
     """
+    advice = "Try again later, or pass tle_line1/tle_line2. Do not query CelesTrak yourself."
+    if down := _celestrak_down():
+        raise ValueError(f"No orbit data for {what}: {down}. {advice}")
     try:
         # Single lookups can take 30 s when CelesTrak is busy.
-        with httpx.Client(timeout=45, headers=UA) as http:
+        with httpx.Client(timeout=httpx.Timeout(45, connect=10), headers=UA) as http:
             response = http.get(CELESTRAK_GP, params={**params, "FORMAT": "csv"})
         if response.status_code == 404:
             return {}
         response.raise_for_status()
     except httpx.HTTPError as ex:
-        raise ValueError(f"CelesTrak is unreachable for {what} ({type(ex).__name__}). Try again later, or pass "
-                         "tle_line1/tle_line2. Do not query CelesTrak yourself.") from ex
+        raise ValueError(f"CelesTrak is unreachable for {what} ({_celestrak_failed(ex)}). {advice}") from ex
     return _parse_gp_csv(response.text)
 
 
@@ -119,13 +154,13 @@ def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
     """
     Current TLE of one satellite: (CelesTrak name, line1, line2).
 
-    Looks first in the Sentinel/Landsat TLEs of load_tles() (line 1 carries the NORAD id), then asks CelesTrak;
-    CelesTrak answers are cached 6 h in memory. ValueError if no TLE can be found for that id.
+    Looks first in the saved orbits of every active satellite (load_tles(); line 1 carries the NORAD id), then
+    asks CelesTrak; its answers are cached 6 h in memory. ValueError if no TLE can be found for that id.
 
     Args:
         norad_id: NORAD catalogue id of the satellite.
     """
-    with contextlib.suppress(Exception):  # no group TLEs available: ask CelesTrak below
+    with contextlib.suppress(Exception):  # no saved orbits: ask CelesTrak below
         for sat_name, (line1, line2) in load_tles()[0].items():
             if norad_of(line1) == int(norad_id):
                 return sat_name, line1, line2
@@ -146,15 +181,15 @@ def fetch_tle_by_name(name: str) -> tuple[str, str, str]:
     """
     Current TLE of the satellite CelesTrak lists under `name`: (CelesTrak name, line1, line2).
 
-    Names are compared without case, spaces or punctuation ('SAOCOM-1A' finds 'SAOCOM 1A'). Looks first in the
-    Sentinel/Landsat TLEs of load_tles(), then asks CelesTrak for the name's first word; answers are cached 6 h in
+    Names are compared without case, spaces or punctuation ('SAOCOM-1A' finds 'SAOCOM 1-A'). Looks first in the
+    saved orbits of every active satellite (load_tles()), then asks CelesTrak for the name's first word; answers are cached 6 h in
     memory. ValueError if no satellite or several match, listing the close names with their NORAD ids.
 
     Args:
         name: satellite name, e.g. 'PRISMA'.
     """
     wanted = name_key(name)
-    with contextlib.suppress(Exception):  # no group TLEs available: ask CelesTrak below
+    with contextlib.suppress(Exception):  # no saved orbits: ask CelesTrak below
         for sat_name, (line1, line2) in load_tles()[0].items():
             if name_key(sat_name) == wanted:
                 return sat_name, line1, line2
@@ -183,77 +218,143 @@ def fetch_tle_by_name(name: str) -> tuple[str, str, str]:
                         ". Give its norad_id (https://celestrak.org/satcat/search.php) or tle_line1/tle_line2."))
 
 
+_SAVED: dict[Path, tuple[float, dict[str, Any] | None]] = {}  # file -> (mtime, content): each file is parsed once
+
+
+def _read_saved(path: Path) -> dict[str, Any] | None:
+    """
+    Orbits saved in `path` ({fetched_ts, query, tles, prov}), or None if missing, unreadable or of another query.
+
+    Args:
+        path: SNAPSHOT_FILE or the runtime cache CACHE/tles.json.
+    """
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    if path not in _SAVED or _SAVED[path][0] != mtime:
+        try:
+            saved = json.loads(path.read_text())
+            saved = saved if saved.get("query") == CELESTRAK_QUERY and saved.get("tles") else None
+        except (OSError, ValueError, AttributeError):
+            saved = None
+        _SAVED[path] = (mtime, saved)
+    return _SAVED[path][1]
+
+
+def save_orbits(path: Path, tles: dict[str, tuple[str, str]], provenance: dict[str, Any]) -> None:
+    """
+    Write orbits atomically (temp file, then rename): the start-up warm-up and a tool call may run together.
+
+    Args:
+        path: SNAPSHOT_FILE (image build) or CACHE/tles.json.
+        tles: {NAME: (line1, line2)}.
+        provenance: where and when they were downloaded.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_file = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
+    temporary_file.write_text(json.dumps({"fetched_ts": time.time(), "query": CELESTRAK_QUERY, "tles": tles,
+                                          "prov": provenance}))
+    temporary_file.replace(path)
+
+
+def download_orbits() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
+    """Orbits of every active satellite from CelesTrak, one request. httpx.HTTPError if it cannot be reached."""
+    with httpx.Client(timeout=CELESTRAK_TIMEOUT, headers=UA) as http:
+        response = http.get(CELESTRAK_GP, params=CELESTRAK_QUERY)
+        response.raise_for_status()
+    tles = _parse_gp_csv(response.text)
+    if not tles:
+        raise httpx.HTTPError(f"CelesTrak answered without orbit data: {response.text[:80]!r}")
+    query = "&".join(f"{key}={value}" for key, value in CELESTRAK_QUERY.items())
+    return tles, {"tle_source": f"{CELESTRAK_GP}?{query}", "tle_fetched_utc": _iso(dt.datetime.now(UTC))}
+
+
 def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
     """
-    TLEs of all Sentinel and Landsat satellites.
+    TLEs of every active satellite, {NAME: (line1, line2)}, and their provenance.
 
-    Cached for 6 h in CACHE/tles.json; the stale cache is used if CelesTrak is down.
-    Returns ({NAME: (line1, line2)}, provenance). RuntimeError if unreachable and no cache.
+    In order: the file saved in the image (SNAPSHOT_FILE) while under SNAPSHOT_FRESH_S old; the runtime cache
+    while under TLE_CACHE_TTL_S old; CelesTrak (saved to the cache); else the newest saved copy, with a warning.
+    RuntimeError if CelesTrak cannot be reached and nothing is saved.
     """
-    CACHE.mkdir(parents=True, exist_ok=True)
+    snapshot = _read_saved(SNAPSHOT_FILE)
+    if snapshot and time.time() - snapshot["fetched_ts"] < SNAPSHOT_FRESH_S:
+        return snapshot["tles"], {**snapshot["prov"], "tle_saved_in": "image"}
     cache_file = CACHE / "tles.json"
-    # The query list is stored with the cache, so a cache written for other queries is not reused.
-    queries = ["NAME=SENTINEL&FORMAT=csv", "NAME=LANDSAT&FORMAT=csv"]
-    try:
-        cached = json.loads(cache_file.read_text())
-    except (OSError, ValueError):  # missing or unreadable: download
-        cached = None
-
-    if cached and cached.get("queries") == queries and time.time() - cached["fetched_ts"] < TLE_CACHE_TTL_S:
+    cached = _read_saved(cache_file)
+    if cached and time.time() - cached["fetched_ts"] < TLE_CACHE_TTL_S:
         return cached["tles"], cached["prov"]
 
-    try:  # Download TLEs for the available satellites
-        tles = {}
-        with httpx.Client(timeout=20, headers=UA) as http:
+    problem = _celestrak_down()
+    if not problem:
+        try:
+            tles, provenance = download_orbits()
+            save_orbits(cache_file, tles, provenance)
+            return tles, provenance
+        except Exception as ex:
+            problem = f"CelesTrak unreachable ({_celestrak_failed(ex)})"
 
-            # Sentinel and Landsat downloads (one request per group, all units)
-            for group in ("SENTINEL", "LANDSAT"):
-                response = http.get(CELESTRAK_GP, params={"NAME": group, "FORMAT": "csv"})
-                response.raise_for_status()
-                tles.update(_parse_gp_csv(response.text))
-
-        provenance = {"tle_source": f"{CELESTRAK_GP} ({', '.join(queries)})",
-                      "tle_fetched_utc": _iso(dt.datetime.now(UTC))}
-
-        # Save TLEs atomically (temp file, then rename): the start-up warm-up and a tool call may run together
-        temporary_file = cache_file.with_suffix(f".{os.getpid()}.{threading.get_ident()}.part")
-        temporary_file.write_text(json.dumps({"fetched_ts": time.time(), "queries": queries, "tles": tles,
-                                              "prov": provenance}))
-        temporary_file.replace(cache_file)
-
-        return tles, provenance
-
-    except Exception as e:
-        if cached:
-            return cached["tles"], {**cached["prov"],
-                                    "warning": f"CelesTrak unreachable ({type(e).__name__}); cached TLEs"}
-        raise RuntimeError(f"No TLEs: CelesTrak unreachable ({type(e).__name__}) and nothing cached.") from e
+    saved = max((copy for copy in (snapshot, cached) if copy), key=lambda copy: copy["fetched_ts"], default=None)
+    if not saved:
+        raise RuntimeError(f"No orbit data: {problem}, and none saved.")
+    where = {"tle_saved_in": "image"} if saved is snapshot else {}
+    return saved["tles"], {**saved["prov"], **where, "warning": f"{problem}; orbits saved earlier are used"}
 
 
 def satellites(names: list[str] | None = None) -> tuple[dict[str, EarthSatellite], dict[str, Any]]:
     """
     Orbit objects (skyfield EarthSatellite) for the catalogue satellites.
 
-    Returns ({name: EarthSatellite}, provenance); catalogue satellites without a TLE are listed in the provenance.
-    ValueError if a requested name is unknown or has no TLE.
+    Returns ({name: EarthSatellite}, provenance). Catalogue satellites without usable orbit data are left out and
+    listed in the provenance: no orbit found ('no_orbit_data') or an orbit older than ORBIT_MAX_AGE_DAYS
+    ('too_old'); orbits older than ORBIT_WARN_AGE_DAYS are named in 'age_warning'. Satellites defined in
+    the call keep the TLE lines they were given, whatever their age.
+    RuntimeError if no requested satellite has usable orbit data (forecasts then fall back to ESA's plans);
+    ValueError if a requested name is unknown.
 
     Args:
         names: only these satellites; default the whole catalogue.
     """
-    tles, provenance = load_tles()
-    tles = {**tles, **call_tles()}  # satellites defined in the current call
-    orbits = {sat_name: EarthSatellite(line1, line2, sat_name, TS)
-              for sat_name, (line1, line2) in tles.items() if sat_name in ACTIVE}
-    without_orbit = sorted(sat_name for sat_name in ACTIVE if sat_name not in orbits)
-    if without_orbit:
-        provenance = {**provenance, "no_orbit_data": without_orbit}
-    if names:
-        requested = [sat_name.upper().strip() for sat_name in names]
-        missing = [sat_name for sat_name in requested if sat_name not in orbits]
-        if missing:
-            raise ValueError(f"Unknown satellites or no orbit data for {missing}. Available: {sorted(orbits)}.")
-        orbits = {sat_name: orbits[sat_name] for sat_name in requested}
-    return orbits, provenance
+    given = call_tles()  # satellites defined in the current call
+    try:
+        tles, provenance = load_tles()
+    except RuntimeError as ex:
+        if not given:
+            raise
+        tles, provenance = {}, {"warning": str(ex)}
+    now = dt.datetime.now(UTC)
+    orbits, too_old, aging = {}, [], []
+    for sat_name, (line1, line2) in {**tles, **given}.items():
+        if sat_name not in ACTIVE:
+            continue
+        orbit = EarthSatellite(line1, line2, sat_name, TS)
+        age_days = (now - orbit.epoch.utc_datetime()).total_seconds() / 86400
+        if sat_name not in given and age_days > ORBIT_MAX_AGE_DAYS:
+            too_old.append(sat_name)
+            continue
+        if age_days > ORBIT_WARN_AGE_DAYS:
+            aging.append(f"{sat_name} ({age_days:.0f} days)")
+        orbits[sat_name] = orbit
+
+    requested = [sat_name.upper().strip() for sat_name in names] if names else sorted(ACTIVE)
+    unknown = [sat_name for sat_name in requested if sat_name not in ACTIVE]
+    if unknown:
+        raise ValueError(f"Unknown satellites {unknown}. Available: {sorted(ACTIVE)}.")
+    usable = {sat_name: orbits[sat_name] for sat_name in requested if sat_name in orbits}
+    without_orbit = [sat_name for sat_name in requested if sat_name not in orbits and sat_name not in too_old]
+    for key, value in (("no_orbit_data", without_orbit), ("too_old", [n for n in too_old if n in requested])):
+        if value:
+            provenance = {**provenance, key: value}
+    aging = [entry for entry in aging if entry.split(" (")[0] in usable]
+    if aging:
+        provenance = {**provenance, "age_warning": f"orbits older than {ORBIT_WARN_AGE_DAYS} days, pass "
+                                                         f"times are less accurate: {', '.join(aging)}"}
+    if not usable:
+        reason = provenance.get("warning") or (f"orbits older than {ORBIT_MAX_AGE_DAYS} days" if too_old else
+                                               "no orbit found")
+        raise RuntimeError(f"No usable orbit data for {requested}: {reason}.")
+    return usable, provenance
 
 
 def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, sat_names: list[str] | None = None,

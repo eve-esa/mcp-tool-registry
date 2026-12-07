@@ -195,7 +195,8 @@ def source_of(name: str) -> str:
     if name in OTHER_BUILTIN:
         return "built-in (no ESA plan)"
     mission = ACTIVE.get(name)
-    if "fallback" in str(CATALOG_INFO.get("esa_source", {}).get(mission, "fallback")):
+    esa_source = CATALOG_INFO.get("esa_source")  # a plain string until ESA's pages are first read
+    if "fallback" in str(esa_source.get(mission, "fallback") if isinstance(esa_source, dict) else esa_source):
         return "built-in fallback (ESA unreachable)"
     return "ESA acquisition plans"
 

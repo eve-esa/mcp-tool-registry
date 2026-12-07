@@ -13,12 +13,17 @@ No network: no CelesTrak, ESA or Open-Meteo call. The live end-to-end checks are
                  defined in a call gets same-direction, same-track passes from its orbit
     Merge        planned / dropped / extra data takes; Sentinel-2 gets no mode
     Fallback     without orbit data, forecast lists ESA's planned Sentinel-1/2 images and warns
+    Orbit data   the file saved in the image is read first; an old file makes CelesTrak be asked once, then
+                 not again for 15 min; with nothing saved, TLE lines given in the call still work and the
+                 catalogue is still listed; old orbits are flagged, then not used; the image build fails
+                 without CelesTrak; satellites sharing a name are both kept
     Output       compact sources, safe and unique file names, the PNG preview
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import sys
 import tempfile
@@ -41,13 +46,15 @@ TLE = ("1 41335U 16011A   26337.22951453  .00000064  00000+0  44627-4 0  9993",
 SPEC = {"name": "SAT-TEST", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km": 1270}
 
 
+
 # ---------- Inputs ----------
 def test_aoi_bbox_point_and_place_name():
     assert parse_aoi("-0.55,39.25,-0.25,39.55").bounds == pytest.approx((-0.55, 39.25, -0.25, 39.55))
     west, south, east, north = parse_aoi("-0.38,39.47").bounds  # point -> 10 km box
     assert west < -0.38 < east and south < 39.47 < north
-    with pytest.raises(ValueError, match="coordinates"):
-        parse_aoi("Valencia")
+    for place in ("Valencia", "Valencia, Spain"):  # a comma does not make a place name a 'lon,lat' point
+        with pytest.raises(ValueError, match="coordinates"):
+            parse_aoi(place)
 
 
 def test_window_rejects_past_and_inverted():
@@ -241,6 +248,111 @@ def test_forecast_falls_back_to_esa_plans(monkeypatch):
     # Landsat alone has no plan to fall back on: the error stays
     with pytest.raises(RuntimeError, match="No TLEs"):
         forecast.forecast("-0.55,39.25,-0.25,39.55", days=3, missions=["LANDSAT"])
+
+
+# ---------- Orbit sources: image file, CelesTrak, saved copies ----------
+@pytest.fixture
+def orbit_files(monkeypatch, tmp_path):
+    """No image file, an empty cache and no CelesTrak failure yet; returns the orbits module."""
+    from orbitcast import orbits
+    monkeypatch.setattr(orbits, "SNAPSHOT_FILE", tmp_path / "image" / "orbits_snapshot.json")
+    monkeypatch.setattr(orbits, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(orbits, "_LAST_FAILURE", {"ts": 0.0, "error": ""})
+    return orbits
+
+
+def _celestrak_down(orbits, monkeypatch):
+    """CelesTrak times out; returns the list of download attempts."""
+    import httpx
+    attempts = []
+
+    def download():
+        attempts.append(1)
+        raise httpx.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(orbits, "download_orbits", download)
+    return attempts
+
+
+def test_image_file_is_read_before_celestrak(orbit_files, monkeypatch):
+    orbits = orbit_files
+    attempts = _celestrak_down(orbits, monkeypatch)
+    orbits.save_orbits(orbits.SNAPSHOT_FILE, {"SENTINEL-2A": TLE}, {"tle_fetched_utc": "2026-12-07T04:20:00Z"})
+    tles, provenance = orbits.load_tles()
+    assert tles == {"SENTINEL-2A": list(TLE)} and provenance["tle_saved_in"] == "image" and not attempts
+    assert "saved in the image" in forecast.sources(provenance)["orbits"]
+
+
+def test_old_image_file_asks_celestrak_once_then_waits(orbit_files, monkeypatch):
+    orbits = orbit_files
+    attempts = _celestrak_down(orbits, monkeypatch)
+    orbits.save_orbits(orbits.SNAPSHOT_FILE, {"SENTINEL-2A": TLE}, {"tle_fetched_utc": "2026-12-04T04:20:00Z"})
+    old = orbits.time.time() - 3 * 86400  # the daily rebuilds have been failing for 3 days
+    saved = json.loads(orbits.SNAPSHOT_FILE.read_text())
+    orbits.SNAPSHOT_FILE.write_text(json.dumps({**saved, "fetched_ts": old}))
+
+    tles, provenance = orbits.load_tles()
+    assert "SENTINEL-2A" in tles and "CelesTrak unreachable (ConnectTimeout)" in provenance["warning"]
+    orbits.load_tles()
+    assert len(attempts) == 1  # not asked again within RETRY_AFTER_S
+    with pytest.raises(ValueError, match="not asked again before"):  # single lookups wait too, without a request
+        orbits.fetch_tle_by_norad(44072)
+
+
+def test_nothing_saved_and_celestrak_down_keeps_the_users_tle_lines(orbit_files, monkeypatch):
+    orbits = orbit_files
+    _celestrak_down(orbits, monkeypatch)
+    with pytest.raises(RuntimeError, match="none saved"):
+        orbits.load_tles()
+    with catalog.call_satellites([SPEC]) as names:
+        sats, provenance = orbits.satellites(names)
+    assert list(sats) == ["SAT-TEST"] and "none saved" in provenance["warning"]
+    listing = forecast.catalogue()  # the catalogue is still listed, none of it can be forecast
+    assert listing["satellites"] and all("warning" in row for row in listing["satellites"])
+
+
+def test_old_orbits_are_flagged_then_not_used(orbit_files, monkeypatch):
+    orbits = orbit_files
+    age = (dt.datetime.now(UTC) - orbits.EarthSatellite(*TLE, "x", orbits.TS).epoch.utc_datetime()).days
+    monkeypatch.setattr(orbits, "load_tles", lambda: ({"SENTINEL-2A": TLE, "SENTINEL-2B": TLE}, {}))
+    monkeypatch.setattr(orbits, "ORBIT_WARN_AGE_DAYS", age - 1)
+    sats, provenance = orbits.satellites(["SENTINEL-2A"])
+    assert list(sats) == ["SENTINEL-2A"] and "SENTINEL-2A" in provenance["age_warning"]
+
+    monkeypatch.setattr(orbits, "ORBIT_MAX_AGE_DAYS", age - 1)
+    with pytest.raises(RuntimeError, match="older than"):
+        orbits.satellites(["SENTINEL-2A", "SENTINEL-2B"])
+    with catalog.call_satellites([SPEC]) as names:  # TLE lines given in the call are used whatever their age
+        sats, provenance = orbits.satellites(["SENTINEL-2A", *names])
+    assert list(sats) == ["SAT-TEST"] and provenance["too_old"] == ["SENTINEL-2A"]
+
+
+def test_image_build_fails_without_celestrak_and_saves_a_full_download(orbit_files, monkeypatch):
+    from orbitcast import snapshot
+    orbits = orbit_files
+    monkeypatch.setattr(snapshot, "SNAPSHOT_FILE", orbits.SNAPSHOT_FILE)
+
+    def down():
+        raise orbits.httpx.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(snapshot, "download_orbits", down)
+    assert snapshot.main() == 1 and not orbits.SNAPSHOT_FILE.exists()
+    monkeypatch.setattr(snapshot, "download_orbits", lambda: ({"SENTINEL-2A": TLE}, {"tle_fetched_utc": "t"}))
+    assert snapshot.main() == 1 and not orbits.SNAPSHOT_FILE.exists()  # too few satellites: a broken answer
+    full = {f"SAT {number}": TLE for number in range(snapshot.MIN_SATELLITES)} | {"SENTINEL-2A": TLE}
+    monkeypatch.setattr(snapshot, "download_orbits", lambda: (full, {"tle_fetched_utc": "t"}))
+    assert snapshot.main() == 0 and len(orbits.load_tles()[0]) == len(full)
+
+
+def test_duplicate_names_keep_both_satellites():
+    from orbitcast import orbits
+    header = ("OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,"
+              "MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,"
+              "MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n")
+    row = ("OBJECT X,2026-001A,2026-12-04T06:12:35.040096,14.62034481,.00020147,97.9238,20.8648,146.4909,"
+           "277.9939,0,U,{},999,43444,.72861458E-4,.321E-5,0\n")
+    tles = orbits._parse_gp_csv(header + row.format(70001) + row.format(70002))
+    assert sorted(tles) == ["OBJECT X", "OBJECT X [70002]"]
 
 
 # ---------- Output ----------

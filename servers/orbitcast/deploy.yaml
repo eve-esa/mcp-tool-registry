@@ -1,0 +1,4 @@
+# Rebuild and redeploy OrbitCast every day (04:17 UTC): its Dockerfile saves the
+# orbits of every active satellite from CelesTrak, which the forecasts read first.
+# Allowed: rebuild: daily | weekly. See CONTRIBUTING.md, "Data downloaded at build time".
+rebuild: daily

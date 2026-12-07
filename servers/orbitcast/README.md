@@ -45,9 +45,10 @@ is stored on the server:
 "satellites": [{"name": "SENTINEL-3A", "swath_km": 1270, "descending_only": true}]
 ```
 
-The orbit comes from CelesTrak: the name is looked up there (`SAOCOM-1A` finds `SAOCOM 1A`; an unknown or
-ambiguous name returns the close names with their NORAD ids), or from `norad_id`, or from `tle_line1`/`tle_line2`
-given in the call. The swath is `swath_km` (centred on the
+The orbit comes from CelesTrak, by name (`SAOCOM-1A` finds `SAOCOM 1-A`; an unknown or ambiguous name returns the
+close names with their NORAD ids) or by `norad_id`, or from `tle_line1`/`tle_line2` given in the call. Names and ids
+are first looked up in the orbits saved in the image (see Limitations); CelesTrak is asked only for a satellite
+missing there. The swath is `swath_km` (centred on the
 track) or `near_km`/`far_km` (side-looking sensors); for a satellite that tilts to its target (PRISMA, EnMAP,
 very-high-resolution imagers) give the width it can reach, not the instrument swath. Optional: `optical` (default true), `descending_only`,
 `latency_h` (default 24). These satellites have no ESA plan, so their results are `geometric`. They have no repeat
@@ -162,17 +163,23 @@ The cache falls back to the system temp dir if the default is not writable.
 - Swaths are modelled per sensor (S1 IW 343–617 km right of track, S2 ±145 km, Landsat ±92.5 km). Real footprints
   can differ by a few km.
 - Needs outbound HTTPS to `celestrak.org`, `sentinels.copernicus.eu` and `api.open-meteo.com`. At start-up the
-  server downloads the orbit data and the plans in the background (~1 min), so the first call usually finds them
-  cached.
-- Orbit data comes from CelesTrak only. If CelesTrak is down and nothing is cached, `forecast_observations` still
-  lists ESA's planned Sentinel-1/2 images (and says so in `warnings`); Landsat, `predict_passes` and satellites
-  defined in a call need the orbit data and return an error.
+  server downloads the plans in the background (~1 min), so the first call usually finds them cached.
+- Orbit data comes from CelesTrak only. The image build saves the orbits of every active satellite
+  (`orbitcast/snapshot.py`, into `orbitcast/data/`, not committed) and `deploy.yaml` rebuilds the image daily, so
+  they are normally under a day old and calls need no download. If CelesTrak is down at build time, the build fails
+  and the previous image keeps running. The server asks CelesTrak itself only for a satellite missing from that
+  file, or when the file is over 2 days old; after a failed request it waits 15 minutes before asking again.
+- Orbits over 7 days old are named in `sources.orbits_age_warning` (pass times are less accurate); catalogue orbits
+  over 14 days old are not used (`sources.orbits_too_old`). TLE lines given in a call are always used.
+- With no usable orbit data, `forecast_observations` still lists ESA's planned Sentinel-1/2 images (and says so in
+  `warnings`); satellites defined in a call with `tle_line1`/`tle_line2` still work; Landsat and the other
+  satellites return an error.
 
 ## Tests
 
 - `python test.py`: end-to-end through MCP against the live data sources (CelesTrak, ESA, Open-Meteo).
 - `python -m pytest test_unit.py`: offline checks (inputs, satellites defined in a call, plan merge, the
-  no-orbit-data fallback, output files). No network.
+  no-orbit-data fallback, the order of orbit sources and the image build, output files). No network.
 
 <!-- BEGIN GENERATED CITATION: edit CITATION.cff, then run `python scripts/citation.py servers/<name>` -->
 

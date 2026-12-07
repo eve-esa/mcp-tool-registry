@@ -140,13 +140,16 @@ def parse_aoi(aoi: str | list[float] | tuple[float, ...] | dict[str, Any],
         if text.startswith("{"):
             aoi = json.loads(text)
         else:
-            numbers = [token for token in re.split(r"[,\s]+", text.strip("[]()")) if token]
+            try:  # 'Valencia, Spain' splits into two tokens too: not numbers, so not a point
+                numbers = [float(token) for token in re.split(r"[,\s]+", text.strip("[]()")) if token]
+            except ValueError:
+                numbers = []
             if len(numbers) == 2:
-                return _point_box(float(numbers[0]), float(numbers[1]))
+                return _point_box(numbers[0], numbers[1])
             if len(numbers) != 4:
                 raise ValueError("aoi must be 'west,south,east,north' in degrees, 'lon,lat', or GeoJSON. "
                                  "Place names are not accepted, pass coordinates.")
-            aoi = [float(token) for token in numbers]
+            aoi = numbers
 
     # Bounding box.
     if isinstance(aoi, (list, tuple)) and len(aoi) == 4:
