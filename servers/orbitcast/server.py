@@ -156,7 +156,8 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", days: int = 
     each image gets the pass_id that labels it on the map.
 
     Args:
-        aoi: 'west,south,east,north' in degrees, a GeoJSON polygon, or a point 'lon,lat' (10 km box).
+        aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
+            e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
         start: ISO-8601 UTC start; leave empty for now (past dates are rejected).
         end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
         days: window length from start, e.g. 7 for 'the next 7 days' (default 10).
@@ -187,8 +188,9 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
     passed.
 
     Args:
-        region: 'west,south,east,north', 'lon,lat' or GeoJSON (up to 25 million km2). Empty = whole world
-            (max 3 days).
+        region: coordinates, never a place name (work them out yourself): 'west,south,east,north' in degrees,
+            e.g. '-9.5,36,3.4,43.8' for Spain; a point 'lon,lat' (longitude first); or GeoJSON. Up to 25 million
+            km2. Empty = whole world (max 3 days).
         start: ISO-8601 UTC start; leave empty for now.
         days: window length, e.g. 1 for 'tomorrow', 7 for 'this week' (max 10 with a region).
         missions: any of "S1", "S2", "LANDSAT" (default all).
@@ -208,7 +210,8 @@ def predict_passes(aoi: str, start: str = "", end: str = "", days: int = 0,
     produce an image.
 
     Args:
-        aoi: 'west,south,east,north' in degrees, a GeoJSON polygon, or a point 'lon,lat'.
+        aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
+            e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
         start: ISO-8601 UTC start; leave empty for now.
         end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
         days: window length from start (default 7).
@@ -229,7 +232,8 @@ def get_acquisition_plan(mission: str, aoi: str, start: str = "", end: str = "",
 
     Args:
         mission: "S1" (gives mode and polarisation) or "S2".
-        aoi: 'west,south,east,north' in degrees, a GeoJSON polygon, or a point 'lon,lat'.
+        aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
+            e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
         start: ISO-8601 UTC start; leave empty for now.
         end: ISO-8601 UTC end. Prefer days.
         days: window length from start (default 10).
@@ -249,7 +253,8 @@ def next_revisit_after(satellite: str | SatelliteSpec, reference_time_utc: str, 
         satellite: platform of the reference scene: a catalogue name, e.g. "SENTINEL-1C", or a satellite object
             as in forecast_observations.
         reference_time_utc: sensing time of the reference scene, ISO-8601 UTC (required).
-        aoi: 'west,south,east,north' in degrees, a GeoJSON polygon, or a point 'lon,lat'.
+        aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
+            e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
         count: how many revisits to return (default 3, max 10).
     """
     return _run(_revisits, reference_time_utc, aoi, count, satellites=[satellite])
