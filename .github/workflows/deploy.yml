@@ -7,7 +7,13 @@ on:
       - "servers/**"
       - "!servers/*/README.md"
       - "!servers/*/CITATION.cff"
+      - "!servers/*/deploy.yaml"
       - "shared/**"
+  # Rebuilds the servers whose servers/<name>/deploy.yaml asks for it (daily, or
+  # weekly on Mondays), so data their Dockerfile downloads stays current. UTC,
+  # from main; GitHub may start it late. See scripts/deploy_config.py.
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       server:
@@ -37,10 +43,17 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Install detection dependencies
+        # deploy.yaml is YAML (scheduled runs). Pinned: this workflow can deploy.
+        run: pip install pyyaml==6.0.2
+
       - name: Detect changed MCP servers
         id: detect
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            SERVERS=$(python scripts/detect_changed.py --scheduled)
+            echo "Scheduled rebuild (deploy.yaml): $SERVERS"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             if [ "${{ github.event.inputs.server }}" = "eve_retrieval" ]; then
               echo "::error::eve_retrieval is deployed by .github/workflows/deploy-eve-retrieval.yml, not this workflow. Use that workflow (Run workflow) and pick an environment."
               exit 1
@@ -65,6 +78,10 @@ jobs:
     if: needs.detect-changes.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
     environment: production
+    # One deploy at a time per server: a scheduled rebuild and a push may overlap.
+    concurrency:
+      group: deploy-${{ matrix.server }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -130,7 +147,8 @@ jobs:
             --account-id "${{ secrets.AWS_ACCOUNT_ID }}" \
             --execution-role-arn "${{ secrets.AGENTCORE_EXECUTION_ROLE_ARN }}" \
             --cognito-discovery-url "${{ secrets.COGNITO_DISCOVERY_URL }}" \
-            --cognito-client-id "${{ secrets.COGNITO_CLIENT_ID }}"
+            --cognito-client-id "${{ secrets.COGNITO_CLIENT_ID }}" \
+            --keep-images 5
 
   # ─── Create or refresh the deployed servers' back office rows ──────────
   # A job of its own: it builds no image and runs no server code. It holds no
@@ -138,9 +156,10 @@ jobs:
   # environment, which the back office accepts from main only and on its sync
   # route only. Production rows are added by an operator; staging is not synced
   # yet. See scripts/sync_backoffice.py.
+  # Skipped on scheduled rebuilds: the server's code and description did not change.
   sync-backoffice:
     needs: [detect-changes, deploy]
-    if: ${{ !cancelled() && needs.detect-changes.outputs.has_changes == 'true' }}
+    if: ${{ !cancelled() && needs.detect-changes.outputs.has_changes == 'true' && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     environment: production
     steps:

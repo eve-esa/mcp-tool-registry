@@ -2,11 +2,13 @@
 Detect which MCP server folders changed in the current push.
 
 Compares HEAD against the previous commit and returns server folder names
-whose files were modified.
+whose files were modified. With --scheduled, returns instead the servers whose
+deploy.yaml asks for a rebuild today (UTC); see deploy_config.py.
 
 Usage:
     python scripts/detect_changed.py [--base-ref HEAD~1]
     python scripts/detect_changed.py --all
+    python scripts/detect_changed.py --scheduled
     python scripts/detect_changed.py --include-excluded
 
 Servers in ``GENERIC_DEPLOY_EXCLUDE`` are omitted by default. Pass
@@ -15,6 +17,7 @@ Servers in ``GENERIC_DEPLOY_EXCLUDE`` are omitted by default. Pass
 Outputs JSON to stdout:  ["effis", "ticket-manager"]
 """
 
+import datetime as dt
 import json
 import subprocess
 import sys
@@ -24,7 +27,8 @@ from pathlib import Path
 GENERIC_DEPLOY_EXCLUDE = frozenset({"eve_retrieval"})
 
 # Files that do not affect the running server; changing only these skips deploy.
-NON_DEPLOY_FILES = frozenset({"README.md", "CITATION.cff"})
+# deploy.yaml only sets when the scheduled deploy rebuilds the server.
+NON_DEPLOY_FILES = frozenset({"README.md", "CITATION.cff", "deploy.yaml"})
 
 
 def get_changed_files(base_ref: str = "HEAD~1") -> list[str]:
@@ -62,9 +66,18 @@ def get_all_servers() -> list[str]:
     )
 
 
+def get_scheduled_servers(today: dt.date) -> list[str]:
+    """Servers whose deploy.yaml asks for a rebuild on `today`. A deploy.yaml that is not valid raises."""
+    from deploy_config import rebuild_due  # local: needs PyYAML, which the other modes do not
+
+    return [s for s in get_all_servers() if rebuild_due(Path("servers") / s, today)]
+
+
 def main():
     if "--all" in sys.argv:
         servers = get_all_servers()
+    elif "--scheduled" in sys.argv:
+        servers = get_scheduled_servers(dt.datetime.now(dt.UTC).date())
     else:
         base_ref = "HEAD~1"
         if len(sys.argv) > 2 and sys.argv[1] == "--base-ref":

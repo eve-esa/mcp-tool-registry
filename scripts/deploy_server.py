@@ -16,6 +16,13 @@ Usage:
         [--image-uri 123.dkr.ecr.eu-west-1.amazonaws.com/mcp-servers/my_server:abc]
         [--skip-deploy]
         [--environment-variables '{"EXAMPLE_VAR":"value"}']
+        [--keep-images 5]
+
+--keep-images N sets the ECR repository's lifecycle policy so only the N most
+recently pushed images are kept (ECR applies it within 24 hours). deploy.yml
+passes 5: the running image and the 4 before it, for a rollback. Without it
+the policy is left as it is: eve_retrieval runs one image in several
+environments, so older images there may still be in use.
 """
 
 import argparse
@@ -25,6 +32,7 @@ import subprocess
 from pathlib import Path
 
 import boto3
+from botocore.exceptions import ClientError
 
 DEFAULT_HEADER_ALLOWLIST: dict[str, list[str]] = {
     "cdse": ["X-CDSE-Client-Id", "X-CDSE-Client-Secret"],
@@ -74,11 +82,42 @@ def _parse_environment_variables(raw: str | None) -> dict[str, str] | None:
     return parsed or None
 
 
+def keep_last_images(ecr, ecr_repo: str, count: int) -> None:
+    """Set the repository's lifecycle policy: keep the `count` most recently pushed images, expire the rest.
+
+    A missing permission (ecr:PutLifecyclePolicy) is reported as a warning and does not stop the deploy.
+    """
+    policy = {
+        "rules": [
+            {
+                "rulePriority": 1,
+                "description": f"Keep only the {count} most recent images",
+                "selection": {
+                    "tagStatus": "any",
+                    "countType": "imageCountMoreThan",
+                    "countNumber": count,
+                },
+                "action": {"type": "expire"},
+            }
+        ]
+    }
+    try:
+        ecr.put_lifecycle_policy(repositoryName=ecr_repo, lifecyclePolicyText=json.dumps(policy))
+        print(f"  ECR lifecycle:    keep the {count} most recent images")
+    except ClientError as exc:
+        print(
+            f"::warning::Could not set the ECR lifecycle policy of {ecr_repo} "
+            f"({exc.response['Error']['Code']}); older images are kept. "
+            "The deploy role needs ecr:PutLifecyclePolicy."
+        )
+
+
 def build_and_push_image(
     server_name: str,
     account_id: str,
     region: str,
     image_tag: str = "latest",
+    keep_images: int | None = None,
 ) -> str:
     ecr_repo = f"mcp-servers/{server_name}"
     registry = f"{account_id}.dkr.ecr.{region}.amazonaws.com"
@@ -96,6 +135,8 @@ def build_and_push_image(
         print(f"  Created ECR repo: {ecr_repo}")
     except ecr.exceptions.RepositoryAlreadyExistsException:
         print(f"  ECR repo exists:  {ecr_repo}")
+    if keep_images:
+        keep_last_images(ecr, ecr_repo, keep_images)
 
     login_pw = subprocess.run(
         ["aws", "ecr", "get-login-password", "--region", region],
@@ -123,6 +164,10 @@ def build_and_push_image(
         "build",
         "--platform",
         "linux/arm64",
+        # One image manifest per build, without attestation manifests, so each
+        # build counts as one image in ECR and in --keep-images.
+        "--provenance=false",
+        "--sbom=false",
         "-f",
         dockerfile,
         "-t",
@@ -300,6 +345,13 @@ def main():
         default=None,
         help='JSON object of AgentCore env vars, or @path to a JSON file',
     )
+    parser.add_argument(
+        "--keep-images",
+        type=int,
+        default=None,
+        help="Keep only this many most recent images in the ECR repository "
+        "(sets its lifecycle policy). Default: leave the policy unchanged.",
+    )
     args = parser.parse_args()
 
     if args.image_uri is not None and not args.image_uri.strip():
@@ -308,6 +360,10 @@ def main():
         parser.error("--skip-deploy and --image-uri cannot be used together")
     if not args.skip_deploy and not args.execution_role_arn:
         parser.error("--execution-role-arn is required unless --skip-deploy is set")
+    if args.keep_images is not None and args.keep_images < 1:
+        parser.error("--keep-images must be at least 1")
+    if args.keep_images and args.image_uri:
+        parser.error("--keep-images applies when building; not with --image-uri")
 
     runtime_name = args.runtime_name or args.server_name
     environment_variables = _parse_environment_variables(args.environment_variables)
@@ -331,7 +387,7 @@ def main():
         print(f"  Using existing image: {image_uri}")
     else:
         image_uri = build_and_push_image(
-            args.server_name, args.account_id, args.region, args.image_tag
+            args.server_name, args.account_id, args.region, args.image_tag, args.keep_images
         )
         _write_github_output(image_tag=args.image_tag)
 

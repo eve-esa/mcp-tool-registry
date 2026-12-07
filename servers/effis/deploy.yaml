@@ -1,0 +1,4 @@
+# Rebuild and redeploy effis every day (04:17 UTC): its Dockerfile downloads the
+# EFFIS burnt-area shapefile, which answers every query for a specific date.
+# Allowed: rebuild: daily | weekly. See CONTRIBUTING.md, "Data downloaded at build time".
+rebuild: daily

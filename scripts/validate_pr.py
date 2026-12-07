@@ -12,11 +12,12 @@ Checks performed (exit code 1 on any failure):
     8. File size guard     — no file exceeds MAX_FILE_SIZE_MB
     9. Hardcoded secrets   — scan source files for inline credentials
    10. CITATION.cff        — valid Citation File Format 1.2.0
+   11. deploy.yaml         — if present, only known settings (scripts/deploy_config.py)
 
 Non-blocking checks (warnings only — do NOT fail the build):
-   11. README citation     — README.md generated section matches CITATION.cff
+   12. README citation     — README.md generated section matches CITATION.cff
                              (.github/workflows/sync-readmes.yml writes it after merge)
-   12. Ruff lint           — run ruff on the server directory, report findings
+   13. Ruff lint           — run ruff on the server directory, report findings
 
 Usage:
     python scripts/validate_pr.py                     # auto-detect via git diff
@@ -357,6 +358,17 @@ def check_env_template(server_name: str) -> list[ValidationError]:
     return errors
 
 
+def check_deploy_config(server_name: str) -> list[ValidationError]:
+    """servers/<name>/deploy.yaml, if present, holds only settings deploy_config.py knows."""
+    from deploy_config import read_deploy_config  # scripts/ is on sys.path when this script runs
+
+    try:
+        read_deploy_config(Path("servers") / server_name)
+    except ValueError as exc:
+        return [ValidationError("deploy-config", str(exc))]
+    return []
+
+
 def check_file_sizes(changed_files: list[str]) -> list[ValidationError]:
     errors: list[ValidationError] = []
     max_bytes = MAX_FILE_SIZE_MB * 1024 * 1024
@@ -544,6 +556,7 @@ def main() -> None:
         all_errors.extend(check_requirements_txt(server_name))
         all_errors.extend(check_env_template(server_name))
         all_errors.extend(check_citation(server_name))
+        all_errors.extend(check_deploy_config(server_name))
         all_errors.extend(check_server_startup(server_name))
 
     infra_files = has_infra_changes(changed_files)
