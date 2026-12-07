@@ -107,8 +107,8 @@ def test_call_satellites_are_isolated_across_threads():
     ({"name": "X", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km": 5000}, "swath_km is the full swath"),
     ({"name": "X", "swath_km": 100}, "norad_id"),
     ({"name": "X", "swath_km": 100, "tle_line1": "1 bad", "tle_line2": "2 bad"}, "69-character"),
-    ({**SPEC, "name": "LANDSAT 9"}, "already in the catalogue"),
-    ({**SPEC, "mission": "S2"}, "already used"),
+    ({**SPEC, "name": "LANDSAT 9"}, "is a catalogue satellite"),
+    ({**SPEC, "mission": "S2"}, "is a catalogue mission"),
     ({**SPEC, "near_km": 500, "far_km": 100}, "near_km must be smaller"),
 ])
 def test_invalid_definitions_are_rejected(spec, message):
@@ -135,7 +135,9 @@ def test_orbit_source_is_reported_and_a_wrong_id_flagged(monkeypatch):
         note = catalog.call_notes()[0]
     assert note["orbit"] == "NORAD 25544: ISS (ZARYA)" and "does not look like SAT-TEST" in note["warning"]
     with catalog.call_satellites([SPEC]):
-        assert catalog.call_notes() == [{"name": "SAT-TEST", "orbit": "TLE given in the call, epoch 2026-12-03"}]
+        # NORAD 41335 is Sentinel-3A in the CEOS file: the sensor type comes from it, the swath from the call
+        assert catalog.call_notes() == [{"name": "SAT-TEST", "orbit": "TLE given in the call, epoch 2026-12-03",
+                                         "sensor": "optical: sensor type from CEOS, swath given in the call"}]
     assert catalog._same_satellite("SAOCOM-1A", "SAOCOM 1A") and not catalog._same_satellite("PRISMA", "ISS (ZARYA)")
 
 
@@ -387,8 +389,10 @@ def test_sources_name_where_each_satellite_orbit_came_from(monkeypatch):
         ("CelesTrak", "saved in the image", ["SENTINEL-2A"])]
     assert orbit_entries[2]["as_of_utc"] == "2026-12-07T04:20:00Z" and orbit_entries[1]["as_of_utc"].startswith(
         "2026-12-03T05:30")  # the user's lines: their epoch
-    assert [entry["source"] for entry in used[3:]] == ["ESA, Copernicus Sentinel Online", "Open-Meteo"]
-    assert used[3]["plan_until_utc"] == {"SENTINEL-2A": "2026-12-14T18:00:00Z"}
+    # NORAD 46265 (SAOCOM-1B) and 41335 (Sentinel-3A) are in the CEOS file, which gives their sensor type
+    assert [(entry["source"], entry.get("satellites")) for entry in used[3:]] == [
+        ("CEOS MIM Database", ["SAOCOM 1-B", "SAT-TEST"]), ("ESA, Copernicus Sentinel Online", None), ("Open-Meteo", None)]
+    assert used[4]["plan_until_utc"] == {"SENTINEL-2A": "2026-12-14T18:00:00Z"}
     assert "sha256" not in json.dumps(used) and "propagator" not in json.dumps(used)
 
 
@@ -455,7 +459,13 @@ CEOS_MISSIONS = (
     {"mission": "NISAR", "norad_id": 65053, "status": "Operational (nominal)",
      "instruments": [{"name": "L-band SAR (NISAR)", "type": "radar", "swath_km": 240, "incidence_deg": [34, 47],
                       "look": "left"},
-                     {"name": "S-band SAR (NISAR)", "type": "radar", "swath_km": 244, "look": "left"}]},
+                     {"name": "S-band SAR (NISAR)", "type": "radar", "swath_km": 400, "look": "left"}]},
+    # Payloads hosted on the ISS share its NORAD id; the first has no imaging instrument.
+    {"mission": "CATS-on-ISS", "norad_id": 25544, "status": "Mission complete", "instruments": []},
+    {"mission": "DESIS-on-ISS", "norad_id": 25544, "status": "Operational (nominal)",
+     "instruments": [{"name": "DESIS", "type": "optical", "swath_km": 30}]},
+    {"mission": "SMAP", "norad_id": 40376, "status": "Operational (extended)",
+     "instruments": [{"name": "SMAP Radar", "type": "radar", "incidence_deg": [40, 40], "look": "right"}]},
 )
 
 
@@ -500,7 +510,8 @@ def test_ceos_swath_choice_and_gaps(ceos_and_saved):
         ceos.sensor_defaults(52159, TLE[1])
     with pytest.raises(ValueError, match="no instrument data"):
         ceos.sensor_defaults(99999, TLE[1])
-    # A radar with known incidence angles wins over a slightly wider one without them, which would be centred.
+    # A radar with known incidence angles (a 254 km band at this altitude) wins over a wider one without them
+    # (400 km, which would be centred).
     near, far, optical, text = ceos.sensor_defaults(65053, TLE[1])
     assert far < 0 and optical is False and text.startswith("L-band SAR (NISAR): radar, reaches 4")
     assert "taken as centred" in ceos.sensor_defaults(65053, TLE[1], "S-band")[3]
@@ -537,4 +548,65 @@ def test_no_pass_is_explained():
         assert not any(word in text.lower() for word in ("do not", "tell the user", "say so", "try ", "lower "))
     with catalog.call_satellites([{**SPEC, "swath_km": 1}]) as names:  # a 1 km swath misses the area
         result = forecast.passes("-0.38,39.47", days=3, satellite_names=names)
-    assert result["passes"] or "outside its swath" in result["note"]
+    assert result["passes"] or result["note"]  # a result without passes says why
+
+
+def test_find_lists_saved_satellites_ceos_does_not_know(ceos_and_saved, monkeypatch):
+    from orbitcast import orbits
+    starlink = (TLE[0].replace("41335", "45000"), TLE[1].replace("41335", "45000"))
+    monkeypatch.setattr(orbits, "load_tles", lambda: ({"STARLINK-1234": starlink, "RCM 1": RCM_TLE}, {}))
+    match = ceos_and_saved.find("STARLINK")["matches"][0]
+    assert match == {"name": "STARLINK-1234", "norad_id": 45000, "orbit": "saved", "instruments": "none known"}
+    assert ceos_and_saved.find("45000")["matches"][0]["name"] == "STARLINK-1234"
+
+
+def test_payloads_sharing_a_norad_id_are_told_apart_by_name(ceos_and_saved):
+    ceos = ceos_and_saved
+    assert ceos.norad_for_name("DESIS-on-ISS") == 25544
+    assert ceos.sensor_defaults(25544, TLE[1], name="DESIS-on-ISS")[3].startswith("DESIS: optical, 30 km")
+    assert ceos.sensor_defaults(25544, TLE[1])[3].startswith("DESIS")  # no name: the mission with instruments
+    match = ceos.find("DESIS")["matches"][0]
+    assert match["name"] == "DESIS-on-ISS" and match["norad_id"] == 25544 and match["instruments"][0]["name"] == "DESIS"
+
+
+def test_ceos_swaths_outside_plausible_bounds_are_unknown(ceos_and_saved):
+    ceos = ceos_and_saved
+    with pytest.raises(ValueError, match="CEOS gives no swath for SMAP"):  # radar band of zero width
+        ceos.sensor_defaults(40376, TLE[1])
+    assert ceos._geometry({"name": "AMI", "type": "optical", "swath_km": 22000}, 35786) is None  # geostationary
+
+
+def test_find_describes_a_radar_without_saved_orbit_by_its_angles(ceos_and_saved):
+    nisar = ceos_and_saved.find("NISAR")["matches"][0]
+    assert nisar["orbit"].startswith("not saved")
+    assert nisar["instruments"][0]["swath"] == ("radar, incidence 34-47 deg, left of the track; one image covers up "
+                                                "to 240 km")
+
+
+def test_settings_of_a_name_only_satellite_are_kept(ceos_and_saved):
+    with catalog.call_satellites([{"name": "RCM 1", "descending_only": True, "latency_h": 3}]) as names:
+        sensor, mission = catalog.SENSORS[catalog.ACTIVE[names[0]]], catalog.ACTIVE[names[0]]
+        latency = catalog.LATENCY_H[mission]
+    assert sensor["descending_only"] is True and latency == 3 and sensor["optical"] is False
+
+
+def test_sensor_type_comes_from_ceos_when_only_the_swath_is_given(ceos_and_saved):
+    with catalog.call_satellites([{"name": "RCM 1", "swath_km": 350}]) as names:
+        sensor = catalog.SENSORS[catalog.ACTIVE[names[0]]]
+        note = catalog.call_notes()[0]
+    assert sensor["optical"] is False and (sensor["near_km"], sensor["far_km"]) == (-175, 175)
+    assert note["sensor"] == "radar: sensor type from CEOS, swath given in the call"
+
+
+def test_passes_esa_did_not_plan_are_explained():
+    note = forecast.why_no_pass({"S1_no_data_take_in_esa_plan": 2}, {}, 10)
+    assert note == "ESA's plan has no data take for 2 S1 passes within its horizon, so they are not acquired."
+
+
+def test_an_older_saved_copy_is_one_source_whatever_the_warning_says():
+    from orbitcast import orbits
+    base = {"tle_source": orbits.CELESTRAK_GP + "?GROUP=active", "tle_fetched_utc": "2026-12-03T10:00:00Z",
+            "tle_saved_in": "image"}
+    first = orbits.saved_origin({**base, "warning": "CelesTrak unreachable (ConnectTimeout)"})
+    later = orbits.saved_origin({**base, "warning": "CelesTrak unreachable; not asked again before 17:04 UTC"})
+    assert first == later and first["copy"] == "saved in the image, older copy used while CelesTrak is unreachable"

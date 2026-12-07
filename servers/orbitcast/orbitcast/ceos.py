@@ -121,14 +121,32 @@ def _missions() -> tuple[dict[str, Any], ...]:
         return ()
 
 
-def _names(mission: dict[str, Any]) -> list[str]:
-    """Every name CEOS gives a mission: acronym, full name and other names."""
+def _names(mission: dict[str, Any] | None) -> list[str]:
+    """Every name CEOS gives a mission: acronym, full name and other names ([] without a mission)."""
+    if not mission:
+        return []
     return [mission["mission"], mission.get("full_name") or "", *mission.get("aka", [])]
 
 
-def mission_by_norad(norad_id: int) -> dict[str, Any] | None:
-    """The CEOS mission with this NORAD id, or None."""
-    return next((m for m in _missions() if m["norad_id"] == norad_id), None)
+def missions_by_norad(norad_id: int) -> list[dict[str, Any]]:
+    """The CEOS missions with this NORAD id: several for payloads hosted on one platform (e.g. the ISS)."""
+    return [m for m in _missions() if m["norad_id"] == norad_id]
+
+
+def mission_by_norad(norad_id: int, name: str = "") -> dict[str, Any] | None:
+    """
+    The CEOS mission with this NORAD id, or None. When several share it: the one named `name`, else the first
+    with imaging instruments, else the first.
+
+    Args:
+        norad_id: NORAD id.
+        name: satellite or payload name, e.g. 'DESIS-on-ISS'.
+    """
+    missions = missions_by_norad(norad_id)
+    wanted = name_key(name)
+    return (next((m for m in missions if wanted and wanted in map(name_key, _names(m))), None)
+            or next((m for m in missions if m.get("instruments")), None)
+            or (missions[0] if missions else None))
 
 
 def norad_for_name(name: str) -> int | None:
@@ -165,9 +183,13 @@ def ground_range_km(incidence_deg: float, altitude: float) -> float:
     return EARTH_RADIUS_KM * (incidence - look)
 
 
+MAX_REACH_KM = 3000  # same bound as for a swath given in a call (catalog._define_satellite)
+
+
 def _geometry(instrument: dict[str, Any], altitude: float | None) -> tuple[float, float, str] | None:
     """
-    (near_km, far_km, description) of an instrument, or None without a swath.
+    (near_km, far_km, description) of an instrument, or None without a usable swath: none in CEOS, a radar band
+    of zero width, or beyond MAX_REACH_KM from the track (geostationary imagers).
 
     Radar with incidence angles: the band it can reach on its nominal side. Otherwise the swath, centred.
 
@@ -181,11 +203,15 @@ def _geometry(instrument: dict[str, Any], altitude: float | None) -> tuple[float
         near, far = ground_range_km(low, altitude), ground_range_km(high, altitude)
         if instrument.get("look") == "left":
             near, far = -far, -near
+        if far - near < 1 or max(abs(near), abs(far)) > MAX_REACH_KM:
+            return None
         side = "left" if near < 0 else "right"
         closest, farthest = sorted((abs(near), abs(far)))
         text = (f"{instrument['name']}: radar, reaches {closest:.0f}-{farthest:.0f} km {side} of the track "
                 f"(incidence {low:g}-{high:g} deg)" + (f"; one image covers up to {swath:g} km" if swath else ""))
         return near, far, text
+    if swath and not 0 < swath <= 2 * MAX_REACH_KM:
+        return None
     if swath and instrument["type"] == "radar":
         return -swath / 2, swath / 2, (f"{instrument['name']}: radar, {swath:g} km swath taken as centred on the "
                                        "track, as CEOS gives no incidence angles; a side-looking radar is not "
@@ -195,7 +221,8 @@ def _geometry(instrument: dict[str, Any], altitude: float | None) -> tuple[float
     return None
 
 
-def sensor_defaults(norad_id: int, line2: str, instrument: str = "") -> tuple[float, float, bool, str]:
+def sensor_defaults(norad_id: int, line2: str, instrument: str = "", name: str = "") -> tuple[float, float, bool,
+                                                                                              str]:
     """
     (near_km, far_km, optical, description) for a satellite defined without a swath, from its CEOS instrument.
 
@@ -205,18 +232,21 @@ def sensor_defaults(norad_id: int, line2: str, instrument: str = "") -> tuple[fl
     Args:
         norad_id: the satellite's NORAD id (from its orbit).
         line2: TLE line 2, for the altitude.
-        instrument: instrument name to use, e.g. 'LISS-IV'; empty = the widest.
+        instrument: instrument name to use, e.g. 'LISS-IV'; empty = the widest. Searched in every mission with
+            this NORAD id (payloads hosted on one platform share its orbit).
+        name: the satellite's name, which picks the mission when several share the NORAD id.
     """
-    mission = mission_by_norad(norad_id)
+    mission = mission_by_norad(norad_id, name)
     if not mission:
         raise ValueError("OrbitCast has no instrument data for it, so its swath_km is needed (optical defaults to "
                          "true).")
     candidates = mission.get("instruments", [])
     if instrument:
-        candidates = [i for i in candidates if name_key(instrument) in name_key(i["name"])]
+        hosted = [i for m in missions_by_norad(norad_id) for i in m.get("instruments", [])]
+        candidates = [i for i in hosted if name_key(instrument) in name_key(i["name"])]
         if not candidates:
-            raise ValueError(f"{mission['mission']} has no instrument {instrument!r}; its imaging instruments: "
-                             f"{[i['name'] for i in mission.get('instruments', [])]}.")
+            raise ValueError(f"{mission['mission']} has no instrument {instrument!r}; imaging instruments with "
+                             f"NORAD {norad_id}: {[i['name'] for i in hosted]}.")
     shapes = [(shape, i) for i in candidates if (shape := _geometry(i, altitude_km(line2)))]
     if not shapes:
         names = [i["name"] for i in mission.get("instruments", [])] or "none listed"
@@ -269,27 +299,38 @@ def find(query: str) -> dict[str, Any]:
     except Exception:  # no orbit data at all: CEOS facts only
         saved, saved_provenance = {}, {}
 
-    scored: dict[int, int] = {}
-    for mission in _missions():
+    # Candidates: ("mission", index) for a CEOS mission, ("saved", NORAD id) for a saved satellite CEOS lacks.
+    scored: dict[tuple[str, int], int] = {}
+    missions = _missions()
+    for index, mission in enumerate(missions):
         score = 0 if query.isdigit() and int(query) == mission["norad_id"] else (
             None if query.isdigit() else _score(query_key, _names(mission)))
         if score is not None:
-            scored[mission["norad_id"]] = score
+            scored[("mission", index)] = score
     for norad_id, (sat_name, _) in saved.items():
         score = 0 if query.isdigit() and int(query) == norad_id else (
             None if query.isdigit() or len(query_key) < 3 else _score(query_key, [sat_name]))
-        if score is not None:
-            scored[norad_id] = min(score, scored.get(norad_id, score))
+        if score is None:
+            continue
+        hosted = [index for index, mission in enumerate(missions) if mission["norad_id"] == norad_id]
+        if not hosted:
+            scored[("saved", norad_id)] = score
+        elif not any(("mission", index) in scored for index in hosted):  # matched by its saved name only
+            best = missions.index(mission_by_norad(norad_id, sat_name))
+            scored[("mission", best)] = score
 
-    def operational(norad_id: int) -> bool:
-        mission = mission_by_norad(norad_id)
-        return norad_id in saved and (not mission or str(mission.get("status", "")).startswith(("Operational",
-                                                                                                "Commissioning")))
+    def norad_of_key(key: tuple[str, int]) -> int:
+        return missions[key[1]]["norad_id"] if key[0] == "mission" else key[1]
+
+    def operational(key: tuple[str, int]) -> bool:
+        status = str(missions[key[1]].get("status", "")) if key[0] == "mission" else "Operational"
+        return norad_of_key(key) in saved and status.startswith(("Operational", "Commissioning"))
 
     if any(score < 3 for score in scored.values()):  # a name found in the query only when nothing else matched
-        scored = {norad_id: score for norad_id, score in scored.items() if score < 3}
-    ranked = sorted(scored, key=lambda n: (scored[n], not operational(n), n))[:MAX_MATCHES]
-    matches = [_describe(norad_id, saved.get(norad_id)) for norad_id in ranked]
+        scored = {key: score for key, score in scored.items() if score < 3}
+    ranked = sorted(scored, key=lambda k: (scored[k], not operational(k), norad_of_key(k), k))[:MAX_MATCHES]
+    matches = [_describe(norad_of_key(key), saved.get(norad_of_key(key)),
+                         missions[key[1]] if key[0] == "mission" else None) for key in ranked]
     result: dict[str, Any] = {"matches": matches, "sources": [
         {**SOURCE, "gave": "names, NORAD ids and imaging instruments"}]}
     if saved_provenance:
@@ -301,19 +342,21 @@ def find(query: str) -> dict[str, Any]:
     return result
 
 
-def _describe(norad_id: int, saved: tuple[str, str] | None) -> dict[str, Any]:
+def _describe(norad_id: int, saved: tuple[str, str] | None, mission: dict[str, Any] | None) -> dict[str, Any]:
     """
-    One find() match: name to use, NORAD id, orbit, status and imaging instruments.
+    One find() match: name in satellites, NORAD id, orbit, status and imaging instruments.
 
     Args:
         norad_id: the satellite's NORAD id.
         saved: (name, TLE line 2) in the saved orbits, or None.
+        mission: its CEOS mission, or None when CEOS does not list it.
     """
-    mission = mission_by_norad(norad_id) or {}
-    name = saved[0] if saved else mission.get("mission", str(norad_id))
+    mission = mission or {}
+    shared = len(missions_by_norad(norad_id)) > 1  # a payload on a shared platform: its own name picks it
+    name = mission["mission"] if shared else saved[0] if saved else mission.get("mission", str(norad_id))
     entry: dict[str, Any] = {"name": name, "norad_id": norad_id}
     if name in ACTIVE:
-        entry["catalogue"] = "default satellite: pass its name only; ESA plans apply"
+        entry["catalogue"] = "catalogue satellite: ESA plans apply"
     other_names = [n for n in dict.fromkeys(_names(mission)) if n and name_key(n) != name_key(name)]
     if other_names:
         entry["also_known_as"] = other_names
@@ -324,8 +367,13 @@ def _describe(norad_id: int, saved: tuple[str, str] | None) -> dict[str, Any]:
     instruments = []
     for instrument in mission.get("instruments", []):
         shape = _geometry(instrument, altitude)
-        instruments.append({"name": instrument["name"], "type": instrument["type"],
-                            **({"swath": shape[2].split(": ", 1)[1]} if shape else {"swath": "unknown"}),
+        swath = shape[2].split(": ", 1)[1] if shape else "unknown"
+        if instrument["type"] == "radar" and instrument.get("incidence_deg") and altitude is None:
+            low, high = instrument["incidence_deg"]  # the band in km needs the altitude, from the orbit
+            swath = (f"radar, incidence {low:g}-{high:g} deg, {instrument.get('look', 'right')} of the track"
+                     + (f"; one image covers up to {instrument['swath_km']:g} km" if instrument.get("swath_km")
+                        else ""))
+        instruments.append({"name": instrument["name"], "type": instrument["type"], "swath": swath,
                             **({"resolution_m": instrument["resolution_m"]} if instrument.get("resolution_m") else {})})
     entry["instruments"] = instruments or "none known"
     return entry

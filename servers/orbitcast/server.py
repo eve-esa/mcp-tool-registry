@@ -147,8 +147,8 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", days: int = 
     ESA's acquisition plans and, for optical passes only, the forecast cloud cover. Radar (Sentinel-1) is not
     affected by cloud or smoke.
 
-    Each image has expected_available_utc (acquisition + typical latency, 24 h by default): use it for 'when can
-    I get the image?'. next_by_mission gives the next usable image per mission. Passes for which ESA's plan has
+    Each image has expected_available_utc (acquisition + typical latency, 24 h by default): when the image can
+    be downloaded. next_by_mission gives the next usable image per mission. Passes for which ESA's plan has
     no data take are dropped (counted in 'skipped').
 
     Labels: planned = in ESA's plan; geometric = not confirmed (beyond the plan, or no plan exists);
@@ -162,8 +162,8 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", days: int = 
     Args:
         aoi: coordinates (place names are not accepted): a point 'lon,lat', longitude first,
             e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
-        start: ISO-8601 UTC start; leave empty for now (past dates are rejected).
-        end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
+        start: ISO-8601 UTC start; empty = now (past dates are rejected).
+        end: ISO-8601 UTC end (max 30 days ahead); days does the same.
         days: window length from start, e.g. 7 for 'the next 7 days' (default 10).
         missions: any of "S1", "S2", "LANDSAT" (default all).
         satellites: added to missions; given alone, only these. Each entry is a catalogue name, e.g.
@@ -189,14 +189,14 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
     Footprints come from ESA's plans for Sentinel-1/2 ('planned', all modes) and from orbit prediction beyond a
     plan and for other satellites ('geometric': where the satellite CAN image). They are saved as a GeoJSON file
     and a PNG map, listed under "files". The result gives footprints per satellite and, with a region, the % of
-    it covered per mission and per day. A bbox also contains sea: say '% of the area' unless a real outline was
-    passed.
+    it covered per mission and per day. A bbox is a rectangle, so it can contain sea or neighbouring land: its
+    percentages are of the rectangle, not of a country.
 
     Args:
         region: coordinates (place names are not accepted): 'west,south,east,north' in degrees,
             e.g. '-9.5,36,3.4,43.8' for Spain; a point 'lon,lat' (longitude first); or GeoJSON. Up to 25 million
             km2. Empty = whole world (max 3 days).
-        start: ISO-8601 UTC start; leave empty for now.
+        start: ISO-8601 UTC start; empty = now.
         days: window length, e.g. 1 for 'tomorrow', 7 for 'this week' (max 10 with a region).
         missions: any of "S1", "S2", "LANDSAT" (default all).
         satellites: added to missions; given alone, only these. Each entry is a catalogue name, e.g.
@@ -218,8 +218,8 @@ def predict_passes(aoi: str, start: str = "", end: str = "", days: int = 0,
     Args:
         aoi: coordinates (place names are not accepted): a point 'lon,lat', longitude first,
             e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
-        start: ISO-8601 UTC start; leave empty for now.
-        end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
+        start: ISO-8601 UTC start; empty = now.
+        end: ISO-8601 UTC end (max 30 days ahead); days does the same.
         days: window length from start (default 7).
         satellites: default every catalogue satellite. Each entry is a catalogue name, e.g. "SENTINEL-1C", or the
             name find_satellite gives for any other satellite, e.g. "ALOS 2" (its swath and sensor type are filled
@@ -234,15 +234,15 @@ def predict_passes(aoi: str, start: str = "", end: str = "", days: int = 0,
 def get_acquisition_plan(mission: str, aoi: str, start: str = "", end: str = "", days: int = 0) -> str:
     """
     The data takes ESA has scheduled over an area, from the official Sentinel-1 or Sentinel-2 acquisition plans
-    (all 'planned'). Plans reach about two weeks ahead; sources.esa_plan_horizon_utc says how far per satellite.
+    (all 'planned'). Plans reach about two weeks ahead; the ESA entry of sources gives each satellite's plan_until_utc.
     A data take is a recording strip: the area is seen somewhere between its start and end time.
 
     Args:
         mission: "S1" (gives mode and polarisation) or "S2".
         aoi: coordinates (place names are not accepted): a point 'lon,lat', longitude first,
             e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
-        start: ISO-8601 UTC start; leave empty for now.
-        end: ISO-8601 UTC end. Prefer days.
+        start: ISO-8601 UTC start; empty = now.
+        end: ISO-8601 UTC end; days does the same.
         days: window length from start (default 10).
     """
     return _run(forecast.acquisition_plan, mission, aoi, start, end, days)
@@ -285,8 +285,7 @@ def list_eo_satellites() -> str:
 @mcp.tool()
 def find_satellite(query: str) -> str:
     """
-    Look a satellite up by name, other name or NORAD id, before using any satellite outside the catalogue: the
-    exact name to pass in satellites, its NORAD id, status, whether its orbit is saved, and its imaging
+    Look a satellite up by name, other name or NORAD id: the name it has in satellites, its NORAD id, status, whether its orbit is saved, and its imaging
     instruments with their swath (radar: the band it can reach).
     Names and instruments come from the CEOS MIM database, orbits from CelesTrak.
 

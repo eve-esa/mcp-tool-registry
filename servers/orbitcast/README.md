@@ -64,7 +64,8 @@ swath. Satellites outside the catalogue exist for that call only, so nothing is 
 
 `find_satellite` gives the name to use: it searches names, other names and NORAD ids in the CEOS MIM database and
 in the saved orbits (`RADARSAT` finds `RCM 1`, also known as RADARSAT Constellation Mission-1), and lists each
-satellite's imaging instruments with their swath.
+satellite's imaging instruments with their swath. Payloads that share a platform's NORAD id, like the
+instruments on the ISS, are told apart by name (`DESIS-on-ISS`).
 
 - **Orbit:** from `tle_line1`/`tle_line2` given in the call, else by `norad_id`, else by name: the orbits saved in
   the image first (see Limitations), then a CEOS name or other name, then CelesTrak (`SAOCOM-1A` finds

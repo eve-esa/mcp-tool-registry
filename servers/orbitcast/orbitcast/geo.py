@@ -73,7 +73,7 @@ def parse_time(text: str | None, default: dt.datetime | None = None) -> dt.datet
     try:
         parsed = dt.datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
     except ValueError:
-        raise ValueError(f"Could not parse time '{text}'. Use ISO-8601 UTC, e.g. 2026-10-22T12:00:00Z.") from None
+        raise ValueError(f"Could not parse time '{text}': times are ISO-8601 UTC, e.g. 2026-10-22T12:00:00Z.") from None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
@@ -177,7 +177,7 @@ def parse_aoi(aoi: str | list[float] | tuple[float, ...] | dict[str, Any],
         raise ValueError("aoi must be a non-empty polygon.")
     geom = geom if geom.is_valid else geom.buffer(0)  # buffer(0) repairs self-intersections
     if area_km2(geom) > max_km2:
-        raise ValueError(f"area is {area_km2(geom):,.0f} km2; the limit is {max_km2:,} km2. Use a smaller area.")
+        raise ValueError(f"area is {area_km2(geom):,.0f} km2; the limit is {max_km2:,} km2.")
     return geom
 
 

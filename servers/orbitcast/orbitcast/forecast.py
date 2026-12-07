@@ -142,8 +142,9 @@ def describe_sources(result: dict[str, Any], provenance: dict[str, Any]) -> dict
 def why_no_pass(skipped: dict[str, int], provenance: dict[str, Any], min_coverage_pct: float) -> str:
     """
     Why passes are missing, for a result without passes or with a satellite that has none: night passes, passes
-    below min_coverage_pct, each satellite's closest usable miss or that all its passes near
-    the area were dark; else that no usable pass came near.
+    below min_coverage_pct, ascending passes not acquired, Sentinel passes without a data take in ESA's plan,
+    each satellite's closest usable miss or that all its passes near the area were dark; else that no usable
+    pass came near.
 
     Args:
         skipped: skipped counts from predict_geometric.
@@ -156,6 +157,12 @@ def why_no_pass(skipped: dict[str, int], provenance: dict[str, Any], min_coverag
     if skipped.get("below_min_coverage"):
         parts.append(f"{skipped['below_min_coverage']} passes covered less than min_coverage_pct "
                      f"({min_coverage_pct:g}%) of the area")
+    if skipped.get("ascending_not_acquired"):
+        parts.append(f"{skipped['ascending_not_acquired']} passes were ascending, which this sensor does not acquire")
+    for key, count in sorted(skipped.items()):
+        if key.endswith("_no_data_take_in_esa_plan") and count:
+            parts.append(f"ESA's plan has no data take for {count} {key.split('_')[0]} passes within its horizon, "
+                         "so they are not acquired")
     defined = call_tles()  # satellites defined in this call: their swath is an instrument swath, not a fixed one
     for sat_name, miss in provenance.get("nearest_miss", {}).items():
         text = (f"{sat_name}'s closest usable pass ({miss['time_utc']}) has its ground track "
@@ -476,8 +483,8 @@ def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) 
                                "revisits": out}, prov)
     if missed:
         result["warnings"] = [f"Orbit prediction finds no pass of {name} over the area within 20 min of {missed} of "
-                              "these dates: the reference time is probably not a pass of this satellite. Use a "
-                              "time_utc from predict_passes."]
+                              "these dates: the reference time is probably not a pass of this satellite (predict_passes "
+                              "lists its pass times)."]
     return result
 
 

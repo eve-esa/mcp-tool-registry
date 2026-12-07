@@ -44,7 +44,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
     if days > max_days:
         raise ValueError(f"days={days} is too long; the maximum is {max_days} "
                          + ("with a region." if region_geom is not None
-                            else "without a region: pass a region for longer."))
+                            else f"without a region ({MAX_COVERAGE_DAYS[True]} with one)."))
     window_start, window_end = window(start, "", 1, days)
     _, selected_satellites = select_satellites(missions, satellite_names)
 
@@ -81,7 +81,12 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         predict_from = max(window_start, horizon) if horizon else window_start
         if predict_from >= window_end:  # the plan already covers the whole window
             continue
-        for strip_start, strip_end, direction, strip_polygon in ground_strips(sat_name, predict_from, window_end):
+        try:
+            strips = ground_strips(sat_name, predict_from, window_end)
+        except RuntimeError as ex:  # no usable orbit for this satellite: the others are still mapped
+            warnings.append(f"{sat_name} has no orbit-predicted footprints: {ex}")
+            continue
+        for strip_start, strip_end, direction, strip_polygon in strips:
             footprint_geom = strip_polygon.intersection(region_geom) if region_geom is not None else strip_polygon
             footprints.append((footprint_geom, {
                 "satellite": sat_name, "mission": ACTIVE[sat_name],
@@ -157,6 +162,6 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
                 if not planned_union.is_empty else 0.0,
                 "by_day_pct": coverage_by_day}
         result["coverage"] = coverage
-    result["how_to_view"] = ("The PNG is a preview. Open the GeoJSON in QGIS, geojson.io or GitHub. Blue = in ESA "
-                             "plan, orange = orbit prediction (not confirmed); black = region.")
+    result["how_to_view"] = ("The PNG is a preview; the GeoJSON opens in QGIS, geojson.io or GitHub. Blue = in "
+                             "ESA plan, orange = orbit prediction (not confirmed); black = region.")
     return result

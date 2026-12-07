@@ -279,7 +279,8 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
     if not name:
         raise ValueError("A satellite object needs a name, e.g. {'name': 'SENTINEL-3A', 'swath_km': 1270}.")
     if name in ACTIVE:
-        raise ValueError(f"{name} is already in the catalogue and cannot be redefined: pass only its name.")
+        raise ValueError(f"{name} is a catalogue satellite: its name alone selects it, and it cannot be "
+                         "redefined.")
 
     # Swath edges in km from the ground track (positive = right of the flight direction), if given.
     near_km, far_km, swath_km = spec.get("near_km"), spec.get("far_km"), spec.get("swath_km") or 0
@@ -294,7 +295,7 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
 
     mission = str(spec.get("mission") or name).upper().strip()
     if mission in RESERVED_MISSIONS or mission in ACTIVE.values():
-        raise ValueError(f"{name}: mission {mission} is already used by catalogue satellites; choose another.")
+        raise ValueError(f"{name}: mission {mission} is a catalogue mission.")
     latency_h = float(spec.get("latency_h", 24.0))
     if latency_h < 0:
         raise ValueError(f"{name}: latency_h must be >= 0.")
@@ -334,14 +335,19 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
         origin["as_of_utc"] = orbit.epoch.utc_strftime("%Y-%m-%dT%H:%M:%SZ")  # the user's lines: their epoch
 
     # Swath and sensor type: as given, else from the satellite's CEOS instrument.
-    optical, from_ceos = spec.get("optical"), near_km is None
+    optical, from_ceos, instrument = spec.get("optical"), near_km is None, str(spec.get("instrument") or "")
     if near_km is None:
         try:
             near_km, far_km, ceos_optical, note["sensor"] = ceos.sensor_defaults(norad_of(line1), line2,
-                                                                                  str(spec.get("instrument") or ""))
+                                                                                  instrument, name)
         except ValueError as ex:
             raise ValueError(f"{name}: {ex}") from ex
         optical = ceos_optical if optical is None else optical
+    elif optical is None:  # swath given, sensor type not: from CEOS when it knows the instrument
+        with contextlib.suppress(ValueError):
+            optical = ceos.sensor_defaults(norad_of(line1), line2, instrument, name)[2]
+            from_ceos = True
+            note["sensor"] = f"{'optical' if optical else 'radar'}: sensor type from CEOS, swath given in the call"
     sensor_model = {"sensor": spec.get("sensor") or spec.get("instrument") or "user-defined",
                     "near_km": float(near_km), "far_km": float(far_km), "repeat_days": 0,
                     "optical": True if optical is None else bool(optical),
@@ -368,7 +374,10 @@ def call_satellites(entries: list[str | dict[str, Any]] | None) -> Iterator[list
     names = []
     catalogue_keys = {name_key(sat_name): sat_name for sat_name in ACTIVE}
     for entry in entries:
-        if isinstance(entry, dict) and not any(entry.get(field) for field in DEFINITION_FIELDS):
+        if isinstance(entry, dict) and not any(entry.get(field) for field in DEFINITION_FIELDS) and (
+                name_key(str(entry.get("name") or "")) in catalogue_keys  # a catalogue satellite's settings are fixed
+                or (entry.get("optical") is None and not entry.get("descending_only")
+                    and entry.get("latency_h") in (None, 24, 24.0))):
             entry = str(entry.get("name") or "")  # {"name": ...} alone: a name, like a plain string
         if isinstance(entry, str):
             if name_key(entry) in catalogue_keys:  # 'Sentinel 1C' is the catalogue's SENTINEL-1C

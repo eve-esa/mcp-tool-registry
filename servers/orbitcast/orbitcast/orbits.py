@@ -140,9 +140,12 @@ def saved_origin(provenance: dict[str, Any]) -> dict[str, Any]:
     origin: dict[str, Any] = ({"source": "CelesTrak", "url": CELESTRAK_SITE} if source.startswith(CELESTRAK_GP)
                               else {"source": source or "unknown"})
     origin["as_of_utc"] = provenance.get("tle_fetched_utc")
-    origin["copy"] = "saved in the image" if provenance.get("tle_saved_in") == "image" else "downloaded by the server"
-    if provenance.get("warning"):
-        origin["copy"] = "older saved copy: " + str(provenance["warning"])
+    in_image = provenance.get("tle_saved_in") == "image"
+    if provenance.get("warning"):  # an older copy; the reason is in the provenance warning (orbit_warnings)
+        origin["copy"] = ("saved in the image" if in_image else "saved by the server") + ", older copy used while "\
+                         "CelesTrak is unreachable"
+    else:
+        origin["copy"] = "saved in the image" if in_image else "downloaded by the server"
     return origin
 
 

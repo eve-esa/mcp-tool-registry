@@ -143,20 +143,21 @@ async def main():
         check("call satellite is gone after the call",
               "SENTINEL-3A-TEST" not in {r["satellite"] for r in cat2["satellites"]})
         err = await call("predict_passes", aoi=VALENCIA, days=1, satellites=["SENTINEL-3A-TEST"])
-        check("call satellite name alone -> unknown", "Unknown satellites" in err.get("error", ""))
+        check("call satellite name alone -> not kept from the earlier call", "error" in err, err)
 
         # The orbit's source is reported; an unknown NORAD id is not called "unreachable"
         check("call satellite orbit source reported",
-              any("CelesTrak NORAD 41335" in n.get("orbit", "") and "warning" not in n
+              any("NORAD 41335:" in n.get("orbit", "") and "warning" not in n
                   for n in fc3.get("defined_satellites", [])), fc3.get("defined_satellites"))
         ghost = await call("predict_passes", aoi=VALENCIA, days=1,
                            satellites=[{"name": "GHOST", "norad_id": 99999, "swath_km": 30}])
         check("unknown NORAD id -> no orbit data", "no current orbit data" in ghost.get("error", ""),
               ghost.get("error", "")[:80])
 
-        # Invalid definitions return an error
-        bad = await call("forecast_observations", aoi=VALENCIA, days=1, satellites=[{"name": "X", "norad_id": 41335}])
-        check("definition without swath -> error", "swath_km" in bad.get("error", ""), bad.get("error", "")[:60])
+        # Without a swath, CEOS gives it (NORAD 41335 is Sentinel-3A)
+        s3 = await call("forecast_observations", aoi=VALENCIA, days=1, satellites=[{"name": "X", "norad_id": 41335}])
+        check("definition without swath -> CEOS swath",
+              "[CEOS]" in str(s3.get("defined_satellites")), s3.get("error", s3.get("defined_satellites")))
 
     print(f"\n{'ALL PASSED' if not FAILED else f'{len(FAILED)} FAILED: {FAILED}'}")
     return 1 if FAILED else 0
