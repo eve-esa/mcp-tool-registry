@@ -90,7 +90,7 @@ def test_offline() -> None:
 
     # Recovery is judged on turbidity: day 33 still muddy, day 48 back to the baseline
     def row(day: int, turbidity: str | None) -> dict:
-        return {"date": f"day{day}", "days_after_event": day, "turbidity_vs_baseline": turbidity}
+        return {"date": f"day{day}", "days_after_period": day, "turbidity_vs_baseline": turbidity}
 
     rec = server._recovery([row(3, "higher"), row(33, "higher"), row(48, "similar"), row(53, "higher")])
     assert rec["status"] == "recovered" and (rec["last_elevated_day"], rec["back_to_baseline_day"]) == (33, 48), rec
@@ -120,33 +120,6 @@ def test_offline() -> None:
     assert "Poor in 2024" in notes and "advising against bathing" in notes, notes
     assert "no official" in server._bathing_findings({"sites": [], "note": "no official classification"})[0]
     assert "could not be retrieved" in server._bathing_findings({"error": "timeout"})[0]
-
-    # Local news: accent- and case-insensitive stems, so Greek inflections match
-    assert server._term_in_text("λύματα", server._fold("Έσπασε ο αγωγός ΛΥΜΆΤΩΝ"))
-    assert server._term_in_text("απαγόρευση κολύμβησης", server._fold("Απαγορεύτηκε η κολύμβηση στην παραλία"))
-    assert not server._term_in_text("Blaualgen", server._fold("Volleyball: Schwerin will wieder um Titel mitspielen"))
-    assert server._country_code("Greece") == "GR" and server._country_code("gr") == "GR"
-    try:
-        server._country_code("Croatia")
-        raise AssertionError("expected ValueError for an unsupported country")
-    except ValueError:
-        pass
-    query = server._news_query("Heraklion", ["λύματα", "απαγόρευση κολύμβησης"], Date(2026, 7, 19), Date(2026, 7, 29))
-    assert query == 'Heraklion (λύματα OR "απαγόρευση κολύμβησης") after:2026-07-18 before:2026-07-30', query
-    rss = """<rss><channel>
-      <item><title>Έσπασε ο αγωγός λυμάτων στην Αμμουδάρα - ΤΑ ΝΕΑ</title><source>ΤΑ ΝΕΑ</source>
-        <pubDate>Wed, 22 Jul 2026 09:00:00 GMT</pubDate><link>https://news.google.com/a</link></item>
-      <item><title>Έσπασε ο αγωγός λυμάτων στην Αμμουδάρα - Copy</title><source>Copy</source>
-        <pubDate>Wed, 22 Jul 2026 10:00:00 GMT</pubDate><link>https://news.google.com/b</link></item>
-      <item><title>Καιρός στην Κρήτη - Outlet</title><source>Outlet</source>
-        <pubDate>Sat, 25 Jul 2026 09:00:00 GMT</pubDate><link>https://news.google.com/c</link></item>
-      <item><title>Λύματα στο λιμάνι - Old</title><source>Old</source>
-        <pubDate>Mon, 01 Jun 2026 09:00:00 GMT</pubDate><link>https://news.google.com/d</link></item>
-    </channel></rss>"""
-    items = server._parse_news(rss, ["λύματα"], Date(2026, 7, 26), Date(2026, 7, 19), Date(2026, 7, 29))
-    assert [i["outlet"] for i in items] == ["ΤΑ ΝΕΑ", "Outlet"], items  # deduplicated, out-of-window dropped
-    assert items[0]["topic_in_title"] and items[0]["days_from_visit"] == -4 and not items[1]["topic_in_title"]
-    assert items[0]["title"] == "Έσπασε ο αγωγός λυμάτων στην Αμμουδάρα"
 
     # Relative and written dates, with "today" fixed to Friday 9 Oct 2026
     today = Date(2026, 10, 9)
@@ -193,16 +166,15 @@ def test_offline() -> None:
     assert server._future_note(Date(2026, 10, 10), today).startswith("The requested date 2026-10-10 is 1 day after")
     assert server._future_note(today, today) is None
 
-    out = json.loads(server.resolve_date("tomorrow", "Europe/Rome"))
-    assert out["relation"] == "future" and out["days_from_today"] == 1 and "note" in out, out
-    assert "Unknown time zone" in json.loads(server.resolve_date("today", "Mars/Olympus"))["error"]
+    assert not hasattr(server, "resolve_date") and not hasattr(server, "compare_water_quality")
+    assert not hasattr(server, "search_local_news")
     print("offline checks passed")
 
 
 async def test_live() -> None:
     # Po river delta lagoons, a clear image exists on 2024-07-28
     out = json.loads(
-        await server.get_water_quality(date="2024-07-28", latitude=44.985, longitude=12.375, radius_km=2.0)
+        await server.get_water_quality(start_date="2024-07-28", latitude=44.985, longitude=12.375, radius_km=2.0)
     )
     print(json.dumps({k: out.get(k) for k in ("observation", "baseline", "change", "findings")}, indent=2))
     assert "error" not in out, out
@@ -211,7 +183,7 @@ async def test_live() -> None:
 
     # Lake Garda at Sirmione: EU-designated bathing sites nearby, classified Excellent
     out = json.loads(
-        await server.get_water_quality(date="2024-08-10", latitude=45.4929, longitude=10.6077, radius_km=2.0)
+        await server.get_water_quality(start_date="2024-08-10", latitude=45.4929, longitude=10.6077, radius_km=2.0)
     )
     official = out["official_bathing_water"]
     print(json.dumps(official, indent=2, ensure_ascii=False), out["findings"], sep="\n")
@@ -223,7 +195,7 @@ async def test_live() -> None:
 
     # Pleschinger See (Steyregg, Austria): classified Poor in 2024
     out = json.loads(
-        await server.get_water_quality(date="2024-08-15", latitude=48.3206, longitude=14.3314, radius_km=1.0)
+        await server.get_water_quality(start_date="2024-08-15", latitude=48.3206, longitude=14.3314, radius_km=1.0)
     )
     official = out["official_bathing_water"]
     if "error" in official:
@@ -242,7 +214,7 @@ async def test_live() -> None:
 
     # Avila Beach, California: outside EEA coverage, an empty list with an explicit note
     out = json.loads(
-        await server.get_water_quality(date="2026-09-29", latitude=35.18, longitude=-120.732, radius_km=2.0)
+        await server.get_water_quality(start_date="2026-09-29", latitude=35.18, longitude=-120.732, radius_km=2.0)
     )
     official = out["official_bathing_water"]
     if "error" in official:
@@ -252,34 +224,27 @@ async def test_live() -> None:
 
     # Emilia-Romagna floods, 16-17 May 2023, Po river at Pontelagoscuro
     out = json.loads(
-        await server.compare_water_quality(
-            event_start="2023-05-16", event_end="2023-05-20", latitude=44.888, longitude=11.608, radius_km=2.0
+        await server.get_water_quality(
+            start_date="2023-05-16", end_date="2023-05-20", latitude=44.888, longitude=11.608, radius_km=2.0
         )
     )
-    print(json.dumps({k: out.get(k) for k in ("baseline", "recovery", "after_event")}, indent=2))
-    assert "error" not in out, out
+    print(json.dumps({k: out.get(k) for k in ("baseline", "recovery", "after_period")}, indent=2))
+    assert "error" not in out and out["mode"] == "period", out
     assert out["recovery"]["status"] == "recovered", out["recovery"]
     assert len(json.dumps(out)) < 8000  # compact enough for the model to read
 
-    out = json.loads(await server.get_water_quality(date="2024-07-28", latitude=45.0, longitude=12.4, radius_km=40))
+    out = json.loads(await server.get_water_quality(start_date="2024-07-28", latitude=45.0, longitude=12.4, radius_km=40))
     assert "too large" in out["error"]
-    # Local news: burst sewage main and swimming ban at Ammoudara, Heraklion (22 Jul), lifted on 24 Jul
-    out = json.loads(await server.search_local_news(place="Heraklion", date="2026-07-26", country="Greece"))
-    print(json.dumps(out, indent=2, ensure_ascii=False)[:2500])
-    assert "error" not in out, out
-    dates = {i["date"] for i in out["results"] if i["topic_in_title"]}
-    assert {"2026-07-22", "2026-07-24"} <= dates, out["results"]
-    assert "does not cover" in json.loads(await server.search_local_news("Split", "2026-07-26", "HR"))["error"]
     # "tomorrow": the latest clear image up to today, labelled as not a forecast
     out = json.loads(
-        await server.get_water_quality(date="tomorrow", latitude=45.4929, longitude=10.6077, radius_km=2.0)
+        await server.get_water_quality(start_date="tomorrow", latitude=45.4929, longitude=10.6077, radius_km=2.0)
     )
     assert "error" not in out and "date_note" in out and "not a prediction" in out["findings"][0], out
     assert out["observation"]["date"] <= Date.today().isoformat()
-    out = json.loads(await server.search_local_news(place="Sirmione", date="tomorrow", country="IT"))
-    assert "error" not in out and "date_note" in out and out["window"][1] == Date.today().isoformat(), out
     out = json.loads(
-        await server.compare_water_quality(event_start="tomorrow", event_end="tomorrow", latitude=45.49, longitude=10.6)
+        await server.get_water_quality(
+            start_date="tomorrow", end_date="2099-01-01", latitude=45.49, longitude=10.6
+        )
     )
     assert "nothing to compare yet" in out["error"], out
     print("live checks passed")

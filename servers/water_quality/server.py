@@ -11,12 +11,9 @@ Indices (water pixels only, Sentinel-2 scene classification SCL == 6):
     NDCI = (B05 - B04) / (B05 + B04)   chlorophyll-a (Mishra & Mishra 2012)
 
 Tools:
-    get_water_quality      — water quality near a place on a date, vs. the preceding months, plus the
-                             official EU bathing-water classification of nearby sites (EEA)
-    compare_water_quality  — before vs. after an event (flood, heavy rain, spill) at a place
-    search_local_news      — local news (sewage spills, swimming bans, algae warnings) around a date,
-                             in the local language (Google News RSS)
-    resolve_date           — today's date, and the calendar date meant by "tomorrow", "last Saturday", ...
+    get_water_quality — water quality near a place for one day (vs. the preceding months) or for a
+                        period such as a flood (before vs. after, with recovery), plus the official
+                        EU bathing-water classification of nearby sites (EEA)
 
 Usage:
     python server.py                                          # streamable-http transport (default)
@@ -33,12 +30,8 @@ import asyncio
 import json
 import math
 import re
-import unicodedata
-import xml.etree.ElementTree as ET
-import zoneinfo
 from datetime import date as Date
 from datetime import datetime, timedelta
-from email.utils import parsedate_to_datetime
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -117,7 +110,6 @@ NUMBER_WORDS = {
 }  # fmt: skip
 WRITTEN_DATE_FORMATS = ["%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y", "%d.%m.%Y"]
 WRITTEN_DAY_FORMATS = ["%d %B", "%d %b", "%B %d", "%b %d"]
-FUTURE_NOTE = "Satellites cannot forecast: for a future date the tools show the latest data up to today."
 
 
 def _resolve_date(expression: str, today: Date) -> dict:
@@ -741,11 +733,11 @@ def _screening(described: dict, change: dict | None) -> tuple[str, str]:
     return "no concerns seen", "algae and turbidity low and not above the preceding months"
 
 
-def _row(scene: dict, change: dict | None, event_end: Date) -> dict:
-    """One compact line of the after-event series."""
+def _row(scene: dict, change: dict | None, period_end: Date) -> dict:
+    """One compact line of the after-period series."""
     return {
         "date": scene["date"],
-        "days_after_event": (Date.fromisoformat(scene["date"]) - event_end).days,
+        "days_after_period": (Date.fromisoformat(scene["date"]) - period_end).days,
         "turbidity_level": _turbidity_level(scene["ndti"]["median"]),
         "ndti_median": scene["ndti"]["median"],
         "turbidity_vs_baseline": change["turbidity_vs_baseline"] if change else None,
@@ -757,7 +749,7 @@ def _row(scene: dict, change: dict | None, event_end: Date) -> dict:
 
 
 def _recovery(rows: list[dict]) -> dict:
-    """When turbidity came back to the baseline after an event.
+    """When turbidity came back to the baseline after a period.
 
     Suspended sediment is the flood signal. Algae are left out because they often rise in
     summer on their own, so they would keep a recovered river looking "affected".
@@ -769,27 +761,27 @@ def _recovery(rows: list[dict]) -> dict:
         return {
             "status": "no_effect_seen",
             "note": f"Turbidity was not above the baseline on the first clear image after the event "
-            f"({first['date']}, day {first['days_after_event']}).",
+            f"({first['date']}, day {first['days_after_period']}).",
         }
     for before, row in zip(rows, rows[1:], strict=False):
         if row["turbidity_vs_baseline"] != "higher":
             return {
                 "status": "recovered",
                 "last_elevated_date": before["date"],
-                "last_elevated_day": before["days_after_event"],
+                "last_elevated_day": before["days_after_period"],
                 "back_to_baseline_date": row["date"],
-                "back_to_baseline_day": row["days_after_event"],
+                "back_to_baseline_day": row["days_after_period"],
                 "note": f"Turbidity stayed above the baseline until at least {before['date']} "
-                f"(day {before['days_after_event']} after the event) and was back to it on the next clear image, "
-                f"{row['date']} (day {row['days_after_event']}). Clouds hide the days in between.",
+                f"(day {before['days_after_period']} after the event) and was back to it on the next clear image, "
+                f"{row['date']} (day {row['days_after_period']}). Clouds hide the days in between.",
             }
     last = rows[-1]
     return {
         "status": "not_recovered",
         "last_elevated_date": last["date"],
-        "last_elevated_day": last["days_after_event"],
+        "last_elevated_day": last["days_after_period"],
         "note": f"Turbidity was still above the baseline on the last clear image checked, {last['date']} "
-        f"(day {last['days_after_event']}). Use a larger after_days to look further.",
+        f"(day {last['days_after_period']}). Use a larger after_days to look further.",
     }
 
 
@@ -836,196 +828,18 @@ def _findings(described: dict, change: dict | None) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Local news (Google News RSS)
-# ---------------------------------------------------------------------------
-
-NEWS_RSS_URL = "https://news.google.com/rss/search"
-NEWS_MAX_RESULTS = 8
-NEWS_MAX_BYTES = 2_000_000
-NEWS_SOURCE = "Google News RSS search (unofficial feed): headlines, outlets and dates of local news reports"
-NEWS_NOTE = (
-    "Unverified news headlines, not measurements. Read the dates: a later report may say a ban was lifted or "
-    "a spill was cleaned up. No news is not evidence that the water was safe."
-)
-
-# Water-quality terms per language: algae / cyanobacteria, bathing bans and advisories, sewage.
-NEWS_TERMS = {
-    "el": ["λύματα", "απαγόρευση κολύμβησης", "θαλάσσια ρύπανση", "κυανοβακτήρια"],
-    "de": ["Blaualgen", "Badeverbot", "Badewarnung", "Abwasser"],
-    "it": ["divieto di balneazione", "liquami", "alghe", "batteri fecali"],
-    "fr": ["baignade interdite", "interdiction de baignade", "cyanobactéries", "eaux usées"],
-    "es": ["prohibido el baño", "aguas residuales", "vertido", "cianobacterias"],
-    "pt": ["interdição a banhos", "esgotos", "cianobactérias", "bactérias"],
-    "nl": ["blauwalg", "zwemverbod", "negatief zwemadvies", "rioolwater"],
-    "pl": ["sinice", "zakaz kąpieli", "ścieki", "bakterie coli"],
-    "no": ["blågrønnalger", "badeforbud", "kloakk", "algeoppblomstring"],
-    "sv": ["algblomning", "badförbud", "avrådan från bad", "avlopp"],
-    "da": ["blågrønalger", "badeforbud", "spildevand", "alger"],
-    "fi": ["sinilevä", "uimakielto", "jätevesi", "levä"],
-    "en": ["sewage", "toxic algae", "swimming ban", "bathing water", "beach closure"],
-}
-
-# Google News editions checked live: country -> (hl, ceid language, term language)
-NEWS_LOCALES = {
-    "GR": ("el", "el", "el"),
-    "DE": ("de", "de", "de"),
-    "AT": ("de", "de", "de"),
-    "CH": ("de", "de", "de"),
-    "IT": ("it", "it", "it"),
-    "FR": ("fr", "fr", "fr"),
-    "ES": ("es", "es", "es"),
-    "PT": ("pt-PT", "pt-150", "pt"),
-    "NL": ("nl", "nl", "nl"),
-    "PL": ("pl", "pl", "pl"),
-    "NO": ("no", "no", "no"),
-    "SE": ("sv", "sv", "sv"),
-    "DK": ("da", "da", "da"),
-    "FI": ("fi", "fi", "fi"),
-    "US": ("en-US", "en", "en"),
-    "GB": ("en-GB", "en", "en"),
-    "IE": ("en-IE", "en", "en"),
-    "AU": ("en-AU", "en", "en"),
-    "CA": ("en-CA", "en", "en"),
-    "NZ": ("en-NZ", "en", "en"),
-}
-
-COUNTRY_NAMES = {
-    "greece": "GR", "germany": "DE", "austria": "AT", "switzerland": "CH", "italy": "IT", "france": "FR",
-    "spain": "ES", "portugal": "PT", "netherlands": "NL", "the netherlands": "NL", "poland": "PL",
-    "norway": "NO", "sweden": "SE", "denmark": "DK", "finland": "FI", "united states": "US", "usa": "US",
-    "united kingdom": "GB", "uk": "GB", "england": "GB", "scotland": "GB", "wales": "GB", "ireland": "IE",
-    "australia": "AU", "canada": "CA", "new zealand": "NZ",
-}  # fmt: skip
-
-
-def _country_code(country: str) -> str:
-    code = country.strip()
-    code = COUNTRY_NAMES.get(code.lower(), code.upper())
-    if code not in NEWS_LOCALES:
-        raise ValueError(
-            f"Local news search does not cover {country!r}. Supported countries: {', '.join(sorted(NEWS_LOCALES))}."
-        )
-    return code
-
-
-def _fold(text: str) -> str:
-    """Lower case without accents, so 'λύματα' matches 'ΛΥΜΆΤΩΝ' and 'Badeverbot' matches 'badeverbote'."""
-    decomposed = unicodedata.normalize("NFKD", text.casefold())
-    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-
-
-def _term_in_text(term: str, folded_text: str) -> bool:
-    """Every word of the term appears in the text by its stem (inflected forms count)."""
-    stems = [w[: max(4, min(len(w) - 2, 6))] for w in _fold(term).split()]
-    return all(stem in folded_text for stem in stems)
-
-
-def _news_query(place: str, terms: list[str], start: Date, end: Date) -> str:
-    group = " OR ".join(f'"{t}"' if " " in t else t for t in terms)
-    # Google's after:/before: are only accurate to about a day; results are filtered by date afterwards.
-    after, before = start - timedelta(days=1), end + timedelta(days=1)
-    return f"{place} ({group}) after:{after.isoformat()} before:{before.isoformat()}"
-
-
-def _parse_news(xml_text: str, terms: list[str], visit: Date, start: Date, end: Date) -> list[dict]:
-    """News items published in [start, end], titles mentioning a water topic first, then nearest the visit."""
-    items = []
-    seen = set()
-    for item in ET.fromstring(xml_text).findall("./channel/item"):
-        title = (item.findtext("title") or "").strip()
-        outlet = (item.findtext("source") or "").strip()
-        if outlet and title.endswith(f" - {outlet}"):
-            title = title[: -len(outlet) - 3]
-        try:
-            published = parsedate_to_datetime(item.findtext("pubDate") or "").date()
-        except (TypeError, ValueError):
-            continue
-        if not start <= published <= end or _fold(title) in seen:
-            continue
-        seen.add(_fold(title))
-        matched = [t for t in terms if _term_in_text(t, _fold(title))]
-        items.append(
-            {
-                "date": published.isoformat(),
-                "days_from_visit": (published - visit).days,
-                "outlet": outlet,
-                "title": title,
-                "topic_in_title": bool(matched),
-                "matched_terms": matched,
-                "link": item.findtext("link"),
-            }
-        )
-    items.sort(key=lambda i: (not i["topic_in_title"], abs(i["days_from_visit"]), i["date"]))
-    return items[:NEWS_MAX_RESULTS]
-
-
-# ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
 
 
-@mcp.tool()
-async def get_water_quality(
-    date: str,
-    latitude: float | None = None,
-    longitude: float | None = None,
-    radius_km: float = 1.0,
-    bbox: str | None = None,
-    window_days: int = 10,
-    baseline_days: int = 90,
+async def _snapshot_report(
+    day: Date,
+    area: list[float],
+    feature: dict,
+    window_days: int,
+    baseline_days: int,
 ) -> str:
-    """Satellite water quality (algal bloom / chlorophyll-a and turbidity / sediment) of a lake,
-    river, reservoir or coast near a place on a given date, compared with the preceding months.
-
-    Use this when the user asks whether water was clean or safe at a place and time, e.g.
-    "I swam in Lake Garda on 2024-08-10, was the water OK?", "was there an algal bloom where I
-    fished?", "is the river muddy after the rain?". First get coordinates with a geocoding tool,
-    then call this with the coordinates of the water body (not of a town centre far from it).
-
-    Uses the clear Sentinel-2 image (10 m) nearest to `date` and only its open-water pixels.
-    The result contains:
-      - observation: turbidity (NDTI) and algae (NDCI, estimated chlorophyll-a in µg/L) with
-        levels; the algae level follows WHO 2003 recreational guidance (<10 low, 10-50
-        moderate, >=50 µg/L high).
-      - baseline / change: the same indicators over `baseline_days` before the date, so you can
-        tell an unusual event (bloom, flood sediment) from the normal state of the water.
-      - screening (first key): 'no concerns seen', 'take care' or 'avoid', from fixed rules on
-        these indicators, with screening_reason. Report it as returned; do not raise or lower it.
-      - official_bathing_water: the official EU classification (Excellent / Good / Sufficient /
-        Poor) of up to 3 designated bathing sites within 5 km, from measured E. coli and
-        enterococci (EEA). It is each site's record by season, not a measurement on the visit
-        day; outside the EU, or away from designated sites, the list is empty.
-      - findings: short plain-language notes. Always pass on the caveats: satellites do not
-        measure bacteria, pollutants or toxins in fish, and are no substitute for official
-        bathing-water monitoring.
-    For floods or heavy rain upstream, also check recent events (e.g. GDACS) and consider
-    compare_water_quality.
-
-    Args:
-        date: Date of the visit, YYYY-MM-DD, or "today", "yesterday" or "tomorrow". For other
-            relative dates call resolve_date first. A future date returns the latest data up to
-            today with a date_note: satellites cannot forecast.
-        latitude: Latitude of a point on or next to the water (WGS84).
-        longitude: Longitude of a point on or next to the water (WGS84).
-        radius_km: Half-size of the square box around the point, in km (default 1). Increase
-            it (2-5) for a river so that the box contains enough water.
-        bbox: Optional 'west,south,east,north' instead of latitude/longitude. Each side must
-            be under 0.2 degrees. Do not pass a geocoder's bounding box of a town or village:
-            it is often too small and mostly land. Use its latitude/longitude with radius_km.
-        window_days: Search this many days before and after `date` for a clear image (default 10).
-        baseline_days: Length of the earlier period used as the baseline (default 90).
-
-    Returns:
-        JSON with screening, location, observation, baseline, change, official_bathing_water,
-        findings, caveats and sources, or {"error": ...} with a hint on what to change (the
-        official bathing-water block is still included when no clear image is found).
-    """
-    try:
-        day = _parse_date(date, "date")
-        area, feature = _area_of_interest(latitude, longitude, radius_km, bbox)
-    except ValueError as exc:
-        return json.dumps({"error": str(exc)})
-
+    """A single day: the clear image nearest `day`, against the baseline before the search window."""
     today = Date.today()
     anchor = min(day, today)  # a future date looks at the latest data up to today
     win_start, win_end = anchor - timedelta(days=window_days), min(anchor + timedelta(days=window_days), today)
@@ -1044,7 +858,7 @@ async def get_water_quality(
     except httpx.HTTPError as exc:
         return json.dumps({"error": f"Planetary Computer request failed: {exc}"})
 
-    location = {"bbox": [round(v, 5) for v in area], "requested_date": day.isoformat()}
+    location = {"bbox": [round(v, 5) for v in area], "start_date": day.isoformat(), "end_date": day.isoformat()}
     if future:
         location["date_note"] = future
     if not current:
@@ -1071,6 +885,7 @@ async def get_water_quality(
         {
             "screening": screening,
             "screening_reason": reason,
+            "mode": "single_day",
             **({"date_note": future} if future else {}),
             "location": location,
             "observation": described,
@@ -1085,76 +900,39 @@ async def get_water_quality(
     )
 
 
-@mcp.tool()
-async def compare_water_quality(
-    event_start: str,
-    event_end: str,
-    latitude: float | None = None,
-    longitude: float | None = None,
-    radius_km: float = 2.0,
-    bbox: str | None = None,
-    baseline_days: int = 60,
-    after_days: int = 90,
+async def _period_report(
+    start: Date,
+    end: Date,
+    area: list[float],
+    feature: dict,
+    baseline_days: int,
+    after_days: int,
 ) -> str:
-    """Compare water quality (turbidity / sediment and algae / chlorophyll-a) before and after an
-    event such as a flood, heavy rain, storm or spill, at a lake, river stretch or coast.
-
-    Use this to see whether an event changed the water and for how long, e.g. after a GDACS flood
-    event ("did the flood make the river downstream muddy?", "how long did the river stay muddy
-    after the flood?", "is the lake still affected two weeks later?").
-    Take event dates from the event source (e.g. GDACS fromdate/todate). For effects further down
-    a river, call it again with coordinates of points downstream.
-
-    Clouds usually hide the water during a flood, so this compares a baseline of clear images
-    before `event_start` with the clear images in the `after_days` after `event_end`. For "how
-    long" questions use the `recovery` field: the last clear image still above the baseline and
-    the first one back to it (judged on turbidity, since algae also rise with the season).
-
-    Args:
-        event_start: First day of the event, YYYY-MM-DD.
-        event_end: Last day of the event, YYYY-MM-DD (same as event_start for a one-day event).
-        latitude: Latitude of a point on or next to the water (WGS84).
-        longitude: Longitude of a point on or next to the water (WGS84).
-        radius_km: Half-size of the square box around the point, in km (default 2).
-        bbox: Optional 'west,south,east,north' instead of latitude/longitude, sides < 0.2 degrees.
-            Not a geocoder's town bounding box (too small, mostly land): use latitude/longitude.
-        baseline_days: Days before event_start used as the baseline (default 60).
-        after_days: Days after event_end to look for clear images (default 90, up to 12 images).
-
-    Returns:
-        JSON with the baseline, the first clear image after the event in full, a compact row for
-        each clear image after the event (levels and change from the baseline), the recovery
-        summary, a screening ('no concerns seen', 'take care' or 'avoid', from fixed rules, for
-        the first clear image), findings, caveats and sources.
-    """
-    try:
-        start = _parse_date(event_start, "event_start")
-        end = _parse_date(event_end, "event_end")
-        if end < start:
-            raise ValueError("event_end must not be before event_start.")
-        if start > Date.today():
-            raise ValueError(
-                f"The event starts on {start}, after today ({Date.today()}): there is nothing to compare yet. "
-                "For current conditions use get_water_quality."
-            )
-        area, feature = _area_of_interest(latitude, longitude, radius_km, bbox)
-    except ValueError as exc:
-        return json.dumps({"error": str(exc)})
-
+    """A period: the baseline before `start` against the clear images after `end`, with recovery."""
+    today = Date.today()
+    if start > today:
+        return json.dumps(
+            {
+                "error": f"The period starts on {start}, after today ({today}): there is nothing to compare yet. "
+                "For current conditions give a single day (start_date only)."
+            }
+        )
     base_end = start - timedelta(days=1)
-    after_end = min(end + timedelta(days=after_days), Date.today())
+    after_end = min(end + timedelta(days=after_days), today)
+    center_lat, center_lon = (area[1] + area[3]) / 2, (area[0] + area[2]) / 2
     try:
         async with httpx.AsyncClient(timeout=90) as client:
-            (history, _), (after, checked) = await asyncio.gather(
+            (history, _), (after, checked), official = await asyncio.gather(
                 _usable_scenes(
                     client, feature, base_end - timedelta(days=baseline_days), base_end, max_scenes=4, target=base_end
                 ),
                 _usable_scenes(client, feature, end, after_end, max_scenes=12, max_checked=24),
+                _official_bathing(client, center_lat, center_lon, start.year),
             )
     except httpx.HTTPError as exc:
         return json.dumps({"error": f"Planetary Computer request failed: {exc}"})
 
-    location = {"bbox": [round(v, 5) for v in area], "event": [start.isoformat(), end.isoformat()]}
+    location = {"bbox": [round(v, 5) for v in area], "start_date": start.isoformat(), "end_date": end.isoformat()}
     baseline = _baseline(history)
     if not after:
         return json.dumps(
@@ -1165,13 +943,14 @@ async def compare_water_quality(
                 ),
                 "location": location,
                 "baseline": baseline,
+                "official_bathing_water": official,
             }
         )
 
     changes = [_change(scene, baseline) for scene in after]
     rows = [_row(scene, change, end) for scene, change in zip(after, changes, strict=True)]
     first = _describe(after[0])
-    first["days_after_event"] = rows[0]["days_after_event"]
+    first["days_after_period"] = rows[0]["days_after_period"]
     first["change"] = changes[0]
     recovery = _recovery(rows)
     screening, reason = _screening(first, first["change"])
@@ -1179,157 +958,104 @@ async def compare_water_quality(
         {
             "screening": screening,
             "screening_reason": reason,
+            "mode": "period",
             "recovery": recovery,
             "location": location,
             "baseline": baseline or {"note": "No clear image found in the baseline period."},
-            "first_clear_after_event": first,
-            "after_event": rows,
+            "first_clear_after_period": first,
+            "after_period": rows,
+            "official_bathing_water": official,
             "screening_basis": SCREENING_BASIS,
-            "findings": [*_findings(first, first["change"]), recovery["note"]],
+            "findings": [*_findings(first, first["change"]), recovery["note"], *_bathing_findings(official)],
             "caveats": CAVEATS,
-            "sources": SOURCES,
+            "sources": [*SOURCES, EEA_SOURCE],
         }
     )
 
 
 @mcp.tool()
-async def search_local_news(
-    place: str,
-    date: str,
-    country: str,
-    days_before: int = 7,
-    days_after: int = 3,
-    extra_terms: str | None = None,
+async def get_water_quality(
+    start_date: str,
+    end_date: str | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    radius_km: float = 2.0,
+    bbox: str | None = None,
+    baseline_days: int = 90,
+    window_days: int = 10,
+    after_days: int = 90,
 ) -> str:
-    """Search local news, in the local language, for water-quality incidents near a place around a
-    date: sewage spills, swimming bans and bathing advisories, algae and cyanobacteria warnings.
+    """Satellite water quality (algal bloom / chlorophyll-a and turbidity / sediment) of a lake,
+    river, reservoir or coast near a place, for one day or for a period such as a flood.
 
-    Use this together with get_water_quality for "was it safe to swim / fish at X on date Y"
-    questions. It finds what satellites and official classifications cannot show, e.g. a burst
-    sewage pipe and a swimming ban at a beach a few days before the visit. The search terms are
-    chosen in the country's language automatically; the place can be given in English.
+    Use this when the user asks whether water was clean or safe at a place and time ("I swam in
+    Lake Garda on 2024-08-10, was the water OK?", "was there an algal bloom where I fished?",
+    "is the river muddy after the rain?") and for events ("did the flood make the river muddy?",
+    "how long did it stay muddy?"). First get coordinates with a geocoding tool, then call this
+    with the coordinates of the water body (not of a town centre far from it).
 
-    Results are headlines with outlet and date, not measurements. Report them as unverified local
-    news, mention the outlet and date, and read the dates together: a later report may say that a
-    ban was lifted before the visit. No results does not mean the water was safe.
+    One date convention for both uses: `start_date`, and optionally `end_date`.
+      - Single day (no end_date, or end_date == start_date): the clear Sentinel-2 image (10 m)
+        nearest that day, compared with the `baseline_days` before the search window. Result has
+        `observation`, `change` and `baseline`.
+      - Period (end_date after start_date, e.g. the first and last day of a flood, storm or spill):
+        a baseline of clear images before `start_date`, against the clear images in the
+        `after_days` after `end_date` (clouds usually hide the water during the event itself).
+        Result has `recovery` (last clear image still above the baseline, first one back to it,
+        judged on turbidity), `first_clear_after_period` and `after_period` (a compact row per
+        clear image). For effects further down a river, call it again with downstream coordinates.
+
+    Both results contain:
+      - screening (first key): 'no concerns seen', 'take care' or 'avoid', from fixed rules on
+        turbidity and algae (algae follow WHO 2003 recreational guidance: <10 low, 10-50 moderate,
+        >=50 µg/L chlorophyll-a high). Report it as returned; do not raise or lower it. For a
+        period it describes the first clear image after the period, not the whole period.
+      - baseline: the same indicators before the date, to tell an unusual event (bloom, flood
+        sediment) from the normal state of the water.
+      - official_bathing_water: the official EU classification (Excellent / Good / Sufficient /
+        Poor) of up to 3 designated bathing sites within 5 km, from measured E. coli and
+        enterococci (EEA). It is each site's record by season, not a measurement on the day;
+        outside the EU, or away from designated sites, the list is empty.
+      - findings: short plain-language notes. Always pass on the caveats: satellites do not
+        measure bacteria, pollutants or toxins in fish, and are no substitute for official
+        bathing-water monitoring.
 
     Args:
-        place: Place name as the user gave it, e.g. "Heraklion" or "Ammoudara, Heraklion". A town
-            or beach name works better than a region.
-        date: Date of the visit, YYYY-MM-DD, or "today", "yesterday" or "tomorrow" (for other
-            relative dates call resolve_date first). For a future visit it searches the days up to today.
-        country: Country of the place, as a two-letter code ("GR") or English name ("Greece").
-            Covered: GR, DE, AT, CH, IT, FR, ES, PT, NL, PL, NO, SE, DK, FI, US, GB, IE, AU, CA, NZ.
-        days_before: Days before the visit to search (default 7, max 60).
-        days_after: Days after the visit to search, e.g. for a later all-clear (default 3, max 30).
-        extra_terms: Optional comma-separated extra search words in the local language.
+        start_date: First day, YYYY-MM-DD, or "today", "yesterday" or "tomorrow". Work out any other
+            relative date ("last Saturday") yourself from today's date. For a single day this is
+            the day itself. A future single day returns the latest data up to today with a
+            date_note: satellites cannot forecast. A period cannot start in the future.
+        end_date: Last day of a period, YYYY-MM-DD (same formats). Omit for a single day.
+        latitude: Latitude of a point on or next to the water (WGS84).
+        longitude: Longitude of a point on or next to the water (WGS84).
+        radius_km: Half-size of the square box around the point, in km (default 2). Increase it
+            (up to 5) for a narrow river so that the box contains enough water.
+        bbox: Optional 'west,south,east,north' instead of latitude/longitude. Each side must
+            be under 0.2 degrees. Do not pass a geocoder's bounding box of a town or village:
+            it is often too small and mostly land. Use its latitude/longitude with radius_km.
+        baseline_days: Length of the earlier period used as the baseline (default 90).
+        window_days: Single day only: search this many days before and after the day for a clear
+            image (default 10).
+        after_days: Period only: days after end_date to look for clear images (default 90, up to
+            12 images).
 
     Returns:
-        JSON with the query, the date window, up to 8 results (date, days_from_visit, outlet,
-        title, topic_in_title, link), a note on how to read them, and the source.
+        JSON with mode ("single_day" or "period"), screening, location, baseline,
+        official_bathing_water, findings, caveats and sources, plus the mode-specific fields above,
+        or {"error": ...} with a hint on what to change.
     """
     try:
-        visit = _parse_date(date, "date")
-        code = _country_code(country)
-        if not place.strip():
-            raise ValueError("place must not be empty.")
-        if not (0 <= days_before <= 60 and 0 <= days_after <= 30):
-            raise ValueError("days_before must be 0-60 and days_after 0-30.")
+        start = _parse_date(start_date, "start_date")
+        end = _parse_date(end_date, "end_date") if end_date else start
+        if end < start:
+            raise ValueError("end_date must not be before start_date.")
+        area, feature = _area_of_interest(latitude, longitude, radius_km, bbox)
     except ValueError as exc:
         return json.dumps({"error": str(exc)})
 
-    hl, ceid_lang, term_lang = NEWS_LOCALES[code]
-    terms = list(NEWS_TERMS[term_lang])
-    if extra_terms:
-        terms += [t.strip() for t in extra_terms.split(",") if t.strip()]
-    today = Date.today()
-    start = min(visit, today) - timedelta(days=days_before)  # a future visit: the days up to today
-    end = min(visit + timedelta(days=days_after), today)
-    future = _future_note(visit, today)
-    query = _news_query(place.strip(), terms, start, end)
-    params = {"q": query, "hl": hl, "gl": code, "ceid": f"{code}:{ceid_lang}"}
-
-    try:
-        async with httpx.AsyncClient(
-            timeout=40, headers={"User-Agent": "Mozilla/5.0 (water-quality MCP server)"}
-        ) as client:
-            resp = await client.get(NEWS_RSS_URL, params=params)
-        resp.raise_for_status()
-        if "xml" not in resp.headers.get("content-type", "") or len(resp.content) > NEWS_MAX_BYTES:
-            raise ValueError(f"unexpected response ({resp.headers.get('content-type')}, {len(resp.content)} bytes)")
-        results = _parse_news(resp.text, terms, visit, start, end)
-    except (httpx.HTTPError, ValueError, ET.ParseError) as exc:
-        return json.dumps({"error": f"Google News search failed: {exc}", "query": query})
-
-    return json.dumps(
-        {
-            "query": query,
-            "country": code,
-            "language": hl,
-            "visit_date": visit.isoformat(),
-            **({"date_note": future} if future else {}),
-            "window": [start.isoformat(), end.isoformat()],
-            "results": results,
-            "note": NEWS_NOTE if results else "No local news found for these terms and dates. " + NEWS_NOTE,
-            "source": NEWS_SOURCE,
-        },
-        ensure_ascii=False,
-    )
-
-
-@mcp.tool()
-def resolve_date(expression: str = "today", timezone: str = "UTC") -> str:
-    """Today's date, and the calendar date meant by a relative or written-out day.
-
-    Call this first whenever a question uses a relative date ("today", "tomorrow", "yesterday",
-    "last Saturday", "3 days ago", "in 2 days", "this weekend") or writes a date out ("29th Sept
-    2026"), then pass the returned `date` (YYYY-MM-DD) to the other tools. Do not work out dates
-    yourself. A bare weekday ("on Saturday") returns the most recent one, for a visit in the past;
-    if the person is planning a visit, use `alternative` (the next one) instead.
-
-    The water tools cannot see the future: for a future date they return the latest data up to
-    today, and the answer must say it is not a forecast.
-
-    Args:
-        expression: The day as the person said it, in English (default "today").
-        timezone: IANA time zone of the place, e.g. "Europe/Rome" or "America/Los_Angeles", so
-            "today" is the local day there (default "UTC").
-
-    Returns:
-        JSON with date, weekday, days_from_today, relation (past / today / future),
-        interpretation, today and its weekday, the time zone, plus end_date for a weekend and
-        alternative when the words fit two dates.
-    """
-    try:
-        now = datetime.now(zoneinfo.ZoneInfo(timezone.strip() or "UTC"))
-    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
-        return json.dumps({"error": f"Unknown time zone {timezone!r}. Use an IANA name such as 'Europe/Rome'."})
-    today = now.date()
-    try:
-        resolved = _resolve_date(expression, today)
-    except ValueError as exc:
-        return json.dumps({"error": str(exc), "today": today.isoformat()})
-
-    day = resolved["date"]
-    offset = (day - today).days
-    out = {
-        "date": day.isoformat(),
-        "weekday": WEEKDAYS[day.weekday()].capitalize(),
-        "days_from_today": offset,
-        "relation": "today" if offset == 0 else "future" if offset > 0 else "past",
-        "interpretation": resolved["interpretation"],
-        "today": today.isoformat(),
-        "today_weekday": WEEKDAYS[today.weekday()].capitalize(),
-        "timezone": timezone.strip() or "UTC",
-        "local_time": now.strftime("%H:%M"),
-    }
-    for key in ("end_date", "alternative"):
-        if key in resolved:
-            value = resolved[key]
-            out[key] = value.isoformat() if isinstance(value, Date) else value
-    if offset > 0:
-        out["note"] = FUTURE_NOTE
-    return json.dumps(out)
+    if end == start:
+        return await _snapshot_report(start, area, feature, window_days, baseline_days)
+    return await _period_report(start, end, area, feature, baseline_days, after_days)
 
 
 if __name__ == "__main__":
