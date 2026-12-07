@@ -69,9 +69,9 @@ INSTRUCTIONS = (
     "Forecasts future Earth-observation acquisitions: when Sentinel-1, Sentinel-2 or Landsat will image an area "
     "(forecast_observations), which areas will be imaged in a time window (observed_areas), and when each image "
     "can be downloaded. Every result has a confidence label: planned (in ESA's plan), geometric (not confirmed), "
-    "likely_usable / cloudy (optical only). Use days=N for 'the next N days'; do not guess dates. Areas are "
-    "coordinates, not place names. Other satellites can be used per call in the satellites argument: call "
-    "find_satellite first for their exact name; never guess a NORAD id or a swath."
+    "likely_usable / cloudy (optical only). days=N is the next N days from now. Areas are coordinates. Other "
+    "satellites can be added per call in the satellites argument; find_satellite gives their names, NORAD ids "
+    "and swaths. Each result lists the data sources it used under sources."
 )
 
 
@@ -100,14 +100,13 @@ class SatelliteSpec(BaseModel):
     """A satellite not in the catalogue, for this call only (results are 'geometric')."""
 
     name: str = Field(description='the name find_satellite gives, e.g. "ALOS 2"')
-    norad_id: int = Field(0, description="only from find_satellite or the user, never guessed; the name is enough")
-    tle_line1: str = Field("", description="with tle_line2, only TLE lines the user gave; never write them")
+    norad_id: int = Field(0, description="optional, the name alone is enough; find_satellite gives it")
+    tle_line1: str = Field("", description="with tle_line2: TLE lines of the satellite, optional")
     tle_line2: str = ""
     instrument: str = Field("", description="which instrument's swath to use (see find_satellite); default the "
                                            "widest")
-    swath_km: float = Field(0.0, description="only to override the known swath, or when find_satellite lists none: "
-                                             "full width, centred on the track; for a satellite that tilts to its "
-                                             "target, the width it can reach")
+    swath_km: float = Field(0.0, description="full swath width in km, centred on the track; replaces the CEOS "
+                                             "swath; needed when find_satellite lists none")
     near_km: float | None = Field(None, description="SAR instead of swath_km: near edge, km right of track")
     far_km: float | None = Field(None, description="far edge, km right of track")
     optical: bool | None = Field(None, description="false for radar; default from the instrument, else true")
@@ -161,7 +160,7 @@ def forecast_observations(aoi: str, start: str = "", end: str = "", days: int = 
     each image gets the pass_id that labels it on the map.
 
     Args:
-        aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
+        aoi: coordinates (place names are not accepted): a point 'lon,lat', longitude first,
             e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
         start: ISO-8601 UTC start; leave empty for now (past dates are rejected).
         end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
@@ -194,7 +193,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
     passed.
 
     Args:
-        region: coordinates, never a place name (work them out yourself): 'west,south,east,north' in degrees,
+        region: coordinates (place names are not accepted): 'west,south,east,north' in degrees,
             e.g. '-9.5,36,3.4,43.8' for Spain; a point 'lon,lat' (longitude first); or GeoJSON. Up to 25 million
             km2. Empty = whole world (max 3 days).
         start: ISO-8601 UTC start; leave empty for now.
@@ -213,11 +212,11 @@ def predict_passes(aoi: str, start: str = "", end: str = "", days: int = 0,
                    satellites: list[str | SatelliteSpec] | None = None, min_coverage_pct: float = 10.0) -> str:
     """
     When satellites fly over an area, from orbit data and each sensor's swath only. Every pass is 'geometric':
-    the satellite CAN image the area, nothing is confirmed. Use forecast_observations to know which passes will
+    the satellite CAN image the area, nothing is confirmed. forecast_observations tells which passes will
     produce an image.
 
     Args:
-        aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
+        aoi: coordinates (place names are not accepted): a point 'lon,lat', longitude first,
             e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
         start: ISO-8601 UTC start; leave empty for now.
         end: ISO-8601 UTC end (max 30 days ahead). Prefer days.
@@ -240,7 +239,7 @@ def get_acquisition_plan(mission: str, aoi: str, start: str = "", end: str = "",
 
     Args:
         mission: "S1" (gives mode and polarisation) or "S2".
-        aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
+        aoi: coordinates (place names are not accepted): a point 'lon,lat', longitude first,
             e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
         start: ISO-8601 UTC start; leave empty for now.
         end: ISO-8601 UTC end. Prefer days.
@@ -261,7 +260,7 @@ def next_revisit_after(satellite: str | SatelliteSpec, reference_time_utc: str, 
         satellite: platform of the reference scene: a catalogue name, e.g. "SENTINEL-1C", or any other
             satellite as in forecast_observations.
         reference_time_utc: sensing time of the reference scene, ISO-8601 UTC (required).
-        aoi: coordinates, never a place name (work them out yourself): a point 'lon,lat', longitude first,
+        aoi: coordinates (place names are not accepted): a point 'lon,lat', longitude first,
             e.g. '-0.38,39.47' for Valencia (a 10 km box); 'west,south,east,north' in degrees; or a GeoJSON polygon.
         count: how many revisits to return (default 3, max 10).
     """
@@ -288,7 +287,7 @@ def find_satellite(query: str) -> str:
     """
     Look a satellite up by name, other name or NORAD id, before using any satellite outside the catalogue: the
     exact name to pass in satellites, its NORAD id, status, whether its orbit is saved, and its imaging
-    instruments with their swath (radar: the band it can reach). Never guess a NORAD id or a swath: use this.
+    instruments with their swath (radar: the band it can reach).
     Names and instruments come from the CEOS MIM database, orbits from CelesTrak.
 
     Args:

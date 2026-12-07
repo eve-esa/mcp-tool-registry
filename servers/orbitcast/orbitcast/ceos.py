@@ -27,6 +27,7 @@ from .config import UA
 CEOS_API = "https://ceos-capabilities.org/api"
 CEOS_FILE = Path(__file__).resolve().parent / "data" / "ceos_missions.json"
 ATTRIBUTION = "CEOS MIM Database, https://database.eohandbook.com (CC BY 4.0)"
+SOURCE = {"source": "CEOS MIM Database", "url": "https://database.eohandbook.com", "licence": "CC BY 4.0"}
 RADAR_TYPES = {"Imaging microwave radars"}
 OPTICAL_TYPES = {"Imaging multi-spectral radiometers (vis/IR)", "High resolution optical imagers",
                  "Hyperspectral imagers", "Ocean colour instruments"}
@@ -188,7 +189,7 @@ def _geometry(instrument: dict[str, Any], altitude: float | None) -> tuple[float
     if swath and instrument["type"] == "radar":
         return -swath / 2, swath / 2, (f"{instrument['name']}: radar, {swath:g} km swath taken as centred on the "
                                        "track, as CEOS gives no incidence angles; a side-looking radar is not "
-                                       "centred, so give near_km/far_km if you know them")
+                                       "centred, and near_km/far_km set its real edges")
     if swath:
         return -swath / 2, swath / 2, f"{instrument['name']}: optical, {swath:g} km swath centred on the track"
     return None
@@ -198,8 +199,8 @@ def sensor_defaults(norad_id: int, line2: str, instrument: str = "") -> tuple[fl
     """
     (near_km, far_km, optical, description) for a satellite defined without a swath, from its CEOS instrument.
 
-    The named instrument, else the one reaching widest, preferring a radar whose incidence angles are known. ValueError, saying what to give, when CEOS has no
-    instrument with a swath for this satellite.
+    The named instrument, else the one reaching widest, preferring a radar whose incidence angles are known.
+    ValueError when CEOS has no instrument with a swath for this satellite.
 
     Args:
         norad_id: the satellite's NORAD id (from its orbit).
@@ -208,7 +209,8 @@ def sensor_defaults(norad_id: int, line2: str, instrument: str = "") -> tuple[fl
     """
     mission = mission_by_norad(norad_id)
     if not mission:
-        raise ValueError("OrbitCast has no instrument data for it: give swath_km (and optical: false for radar).")
+        raise ValueError("OrbitCast has no instrument data for it, so its swath_km is needed (optical defaults to "
+                         "true).")
     candidates = mission.get("instruments", [])
     if instrument:
         candidates = [i for i in candidates if name_key(instrument) in name_key(i["name"])]
@@ -218,8 +220,8 @@ def sensor_defaults(norad_id: int, line2: str, instrument: str = "") -> tuple[fl
     shapes = [(shape, i) for i in candidates if (shape := _geometry(i, altitude_km(line2)))]
     if not shapes:
         names = [i["name"] for i in mission.get("instruments", [])] or "none listed"
-        raise ValueError(f"CEOS gives no swath for {mission['mission']}'s imaging instruments ({names}): give "
-                         "swath_km; for a satellite that tilts to its target, the width it can reach.")
+        raise ValueError(f"CEOS gives no swath for {mission['mission']}'s imaging instruments ({names}), so its "
+                         "swath_km is needed.")
     def rank(item: tuple[tuple[float, float, str], dict[str, Any]]) -> tuple[bool, float]:
         (near_km, far_km, _), inst = item
         return inst["type"] != "radar" or bool(inst.get("incidence_deg")), far_km - near_km
@@ -228,7 +230,7 @@ def sensor_defaults(norad_id: int, line2: str, instrument: str = "") -> tuple[fl
     others = [i["name"] + (f" {i['swath_km']:g} km" if i.get("swath_km") else "")
               for i in mission.get("instruments", []) if i is not chosen]
     if others:
-        text += f"; other instruments: {', '.join(others)} (pass instrument to use one)"
+        text += f"; other instruments: {', '.join(others)} (selected with instrument)"
     return near, far, chosen["type"] == "optical", text + " [CEOS]"
 
 
@@ -255,16 +257,17 @@ def find(query: str) -> dict[str, Any]:
     Args:
         query: a name or part of one ('RADARSAT', 'KOMPSAT-3A') or a NORAD id ('44322').
     """
-    from .orbits import load_tles, norad_of  # local: orbits imports the catalogue
+    from .orbits import load_tles, norad_of, saved_origin  # local: orbits imports the catalogue
 
     query = query.strip()
     query_key = name_key(query)
     if not query_key:
-        raise ValueError("Give a satellite name or NORAD id.")
+        raise ValueError("query is empty: it takes a satellite name or NORAD id.")
     try:
-        saved = {norad_of(line1): (sat_name, line2) for sat_name, (line1, line2) in load_tles()[0].items()}
+        tles, saved_provenance = load_tles()
+        saved = {norad_of(line1): (sat_name, line2) for sat_name, (line1, line2) in tles.items()}
     except Exception:  # no orbit data at all: CEOS facts only
-        saved = {}
+        saved, saved_provenance = {}, {}
 
     scored: dict[int, int] = {}
     for mission in _missions():
@@ -287,18 +290,14 @@ def find(query: str) -> dict[str, Any]:
         scored = {norad_id: score for norad_id, score in scored.items() if score < 3}
     ranked = sorted(scored, key=lambda n: (scored[n], not operational(n), n))[:MAX_MATCHES]
     matches = [_describe(norad_id, saved.get(norad_id)) for norad_id in ranked]
-    result: dict[str, Any] = {"matches": matches, "sources": {"names_and_instruments": ATTRIBUTION,
-                                                             "orbits": "CelesTrak, saved daily"}}
-    if matches:
-        result["how_to_use"] = ("Pass the match's name in satellites, e.g. [\"" + matches[0]["name"] + "\"]: the "
-                                "swath and sensor type of its widest instrument are filled in. Add an object "
-                                "{\"name\": ..., \"instrument\": ...} to use another instrument, or swath_km when "
-                                "no swath is listed.")
-    else:
+    result: dict[str, Any] = {"matches": matches, "sources": [
+        {**SOURCE, "gave": "names, NORAD ids and imaging instruments"}]}
+    if saved_provenance:
+        result["sources"].append({**saved_origin(saved_provenance), "gave": "which orbits are saved"})
+    if not matches:
         pool = sorted({n for m in _missions() for n in _names(m) if n} | {s for s, _ in saved.values()})
         close = difflib.get_close_matches(query.upper(), [n.upper() for n in pool], n=8, cutoff=0.6)
-        result["note"] = (f"No satellite matches {query!r}." + (f" Close names: {close}." if close else "")
-                          + " Ask the user for the NORAD id or the TLE lines; do not guess them.")
+        result["note"] = f"No satellite matches {query!r}." + (f" Close names: {close}." if close else "")
     return result
 
 
@@ -328,7 +327,7 @@ def _describe(norad_id: int, saved: tuple[str, str] | None) -> dict[str, Any]:
         instruments.append({"name": instrument["name"], "type": instrument["type"],
                             **({"swath": shape[2].split(": ", 1)[1]} if shape else {"swath": "unknown"}),
                             **({"resolution_m": instrument["resolution_m"]} if instrument.get("resolution_m") else {})})
-    entry["instruments"] = instruments or "none known: give swath_km and optical"
+    entry["instruments"] = instruments or "none known"
     return entry
 
 

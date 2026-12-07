@@ -21,6 +21,21 @@ whether an optical image is likely to be cloud-free, and when the product can be
 | [Open-Meteo](https://open-meteo.com) | Cloud forecast at the overpass time (optical sensors only) |
 | [CEOS MIM Database](https://database.eohandbook.com) (CC BY 4.0) | Satellite names and NORAD ids, imaging instruments and their swath, radar look side and incidence angles (`orbitcast/data/ceos_missions.json`) |
 
+Every result lists under `sources` the sources that call used, one entry each with its link. Orbits are listed by where each satellite's orbit came
+from, so one call can show several: the CelesTrak copy saved in the image (with its date), a CelesTrak download for
+one satellite, or the TLE lines the user gave (with their epoch). For example:
+
+```json
+"sources": [
+  {"source": "CelesTrak", "url": "https://celestrak.org", "as_of_utc": "2026-12-07T14:13:57Z",
+   "copy": "saved in the image", "gave": "orbits (TLE), propagated with SGP4", "satellites": ["ALOS 2"]},
+  {"source": "CEOS MIM Database", "url": "https://database.eohandbook.com", "licence": "CC BY 4.0",
+   "gave": "swath and sensor type", "satellites": ["ALOS 2"]}
+]
+```
+
+Orbit data problems (no orbit, orbits too old, CelesTrak unreachable) are listed under `orbit_warnings`.
+
 ## Tools
 
 | Tool | Returns |
@@ -49,8 +64,7 @@ swath. Satellites outside the catalogue exist for that call only, so nothing is 
 
 `find_satellite` gives the name to use: it searches names, other names and NORAD ids in the CEOS MIM database and
 in the saved orbits (`RADARSAT` finds `RCM 1`, also known as RADARSAT Constellation Mission-1), and lists each
-satellite's imaging instruments with their swath. The agent is told to call it instead of guessing an id or a
-swath.
+satellite's imaging instruments with their swath.
 
 - **Orbit:** from `tle_line1`/`tle_line2` given in the call, else by `norad_id`, else by name: the orbits saved in
   the image first (see Limitations), then a CEOS name or other name, then CelesTrak (`SAOCOM-1A` finds
@@ -68,11 +82,10 @@ swath.
 These satellites have no ESA plan, so their results are `geometric`. They have no repeat cycle either:
 `next_revisit_after` finds their revisits in the orbit, as the next passes of the next 30 days in the same
 direction over the same ground track (within 25 km). Each result lists under `defined_satellites` where each orbit
-and swath came from, with a warning when a `norad_id` does not match the name. A result without passes says why:
-passes at night (optical), passes under `min_coverage_pct`, and each satellite's closest usable pass, with how
-far its track was and how wide a swath would cover the area, or that all its passes near the area come in
-darkness (with their local solar time). The agent is told to widen `swath_km` only when the
-user says how far the satellite can tilt.
+and swath came from, with a warning when a `norad_id` does not match the name. A result without passes says why: passes at night (optical), passes under `min_coverage_pct`, the closest usable
+pass of each satellite and how far its track was (for a satellite defined in the call, also how wide a swath would
+cover the area, and that OrbitCast has no data on how far it can tilt), or that all its passes near the area are in
+darkness, with their local solar time. Tool texts state facts only; they give the agent no instructions.
 
 ## Output files
 
@@ -124,9 +137,16 @@ Shortened response (illustrative values):
   "next_by_mission": {"S1": {"...": "..."}, "S2": {"...": "..."}, "LANDSAT": {"none_usable_in_window": true}},
   "skipped": {"S2_no_data_take_in_esa_plan": 2, "night": 3},
   "warnings": [],
-  "sources": {"orbits": "CelesTrak TLE (SGP4), fetched 2026-11-21T09:40:12Z",
-              "esa_plan_horizon_utc": {"SENTINEL-1C": "2026-12-04T20:13:00Z", "SENTINEL-2B": "2026-11-30T15:00:00Z"},
-              "clouds": "Open-Meteo hourly cloud_cover (best_match)"}
+  "sources": [
+    {"source": "CelesTrak", "url": "https://celestrak.org", "as_of_utc": "2026-11-21T09:40:12Z",
+     "copy": "saved in the image", "gave": "orbits (TLE), propagated with SGP4",
+     "satellites": ["LANDSAT 8", "LANDSAT 9", "SENTINEL-1C", "SENTINEL-1D", "SENTINEL-2B", "SENTINEL-2C"]},
+    {"source": "ESA, Copernicus Sentinel Online", "url": "https://sentinels.copernicus.eu",
+     "gave": "Sentinel-1/2 acquisition plans",
+     "plan_until_utc": {"SENTINEL-1C": "2026-12-04T20:13:00Z", "SENTINEL-2B": "2026-11-30T15:00:00Z"}},
+    {"source": "Open-Meteo", "url": "https://open-meteo.com", "licence": "CC BY 4.0",
+     "gave": "cloud forecast at the pass times"}
+  ]
 }
 ```
 
@@ -186,8 +206,8 @@ The cache falls back to the system temp dir if the default is not writable.
   they are normally under a day old and calls need no download. If CelesTrak is down at build time, the build fails
   and the previous image keeps running. The server asks CelesTrak itself only for a satellite missing from that
   file, or when the file is over 2 days old; after a failed request it waits 15 minutes before asking again.
-- Orbits over 7 days old are named in `sources.orbits_age_warning` (pass times are less accurate); catalogue orbits
-  over 14 days old are not used (`sources.orbits_too_old`). TLE lines given in a call are always used.
+- Orbits over 7 days old are named in `orbit_warnings` (pass times are less accurate); catalogue orbits over 14
+  days old are not used (also named there). TLE lines given in a call are always used.
 - `orbitcast/data/ceos_missions.json` is committed and refreshed by hand (`python -m orbitcast.ceos`, from
   https://ceos-capabilities.org/api, a beta API); a satellite launched since then is still found by name in the
   saved orbits, without instrument data.

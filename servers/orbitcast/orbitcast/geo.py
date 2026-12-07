@@ -148,8 +148,8 @@ def parse_aoi(aoi: str | list[float] | tuple[float, ...] | dict[str, Any],
                 return _point_box(numbers[0], numbers[1])
             if len(numbers) != 4:
                 raise ValueError("aoi must be coordinates: 'lon,lat' (longitude first), 'west,south,east,north' in "
-                                 "degrees, or GeoJSON. Place names are not accepted: work out the coordinates "
-                                 "yourself, e.g. '-0.38,39.47' for Valencia.")
+                                 "degrees, or GeoJSON, e.g. '-0.38,39.47' for Valencia. Place names are not "
+                                 "accepted.")
             aoi = numbers
 
     # Bounding box.

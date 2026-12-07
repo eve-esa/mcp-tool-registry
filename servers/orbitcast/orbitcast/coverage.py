@@ -15,10 +15,10 @@ from shapely.ops import unary_union
 from .catalog import ACTIVE, SENSORS, available_utc, select_satellites
 from .config import CONF_COLORS, MAX_COVERAGE_DAYS, MAX_REGION_KM2
 from .files import save_outputs
-from .forecast import window
+from .forecast import describe_sources, window
 from .geo import UTC, _iso, area_km2, parse_aoi, parse_time
 from .geojson import feature, polygons_only
-from .orbits import ground_strips
+from .orbits import ground_strips, satellites
 from .plans import planned_takes
 
 
@@ -128,9 +128,11 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         sat_summary["footprints"] += 1
         sat_summary[props["confidence"]] += 1
         sat_summary["last_utc"] = props["start_utc"]  # footprints are sorted, so the last one wins
-    result = {"window": [_iso(window_start), _iso(window_end)], "files": files,
-              "footprints": len(footprints), "by_satellite": by_satellite, "plan_horizon_utc": plan_horizons,
-              "warnings": warnings}
+    predicted = sorted({props["satellite"] for _, props in footprints if props["confidence"] == "geometric"})
+    used = {**(satellites(predicted)[1] if predicted else {}), "plan_horizon_utc": plan_horizons}
+    result = describe_sources({"window": [_iso(window_start), _iso(window_end)], "files": files,
+                               "footprints": len(footprints), "by_satellite": by_satellite,
+                               "plan_horizon_utc": plan_horizons, "warnings": warnings}, used)
 
     # --- 5. With a region: % of the region covered per mission (all, planned only, per day) ---
     if region_geom is not None:

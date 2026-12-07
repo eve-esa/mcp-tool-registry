@@ -30,8 +30,8 @@ from typing import Any
 from .geo import UTC, _ground_offset_km, _iso
 
 # Satellites defined by the current tool call: {"ACTIVE": {...}, "SENSORS": {...}, "LATENCY_H": {...},
-# "TLES": {...}}. None outside a call_satellites() block.
-_CALL: ContextVar[dict[str, dict[str, Any]] | None] = ContextVar("orbitcast_call_satellites", default=None)
+# "TLES": {...}, "NOTES": {...}, "ORIGINS": {...}, "CEOS": {...}}. None outside a call_satellites() block.
+_CALL: ContextVar[dict[str, Any] | None] = ContextVar("orbitcast_call_satellites", default=None)
 
 
 class _Layered(MutableMapping):
@@ -218,8 +218,8 @@ def select_satellites(missions: list[str] | None = None,
     names = list(dict.fromkeys(sat_name.upper().strip() for sat_name in satellite_names))
     unknown = [sat_name for sat_name in names if sat_name not in ACTIVE]
     if unknown:
-        raise ValueError(f"Unknown satellites {unknown}. Use one of {sorted(ACTIVE)}, or define a new one as an "
-                         "object in satellites.")
+        raise ValueError(f"Unknown satellites {unknown}. Catalogue satellites: {sorted(ACTIVE)}; others are "
+                         "defined as objects in satellites.")
     if missions:  # both given: they add up
         names = list(dict.fromkeys(mission_satellites(missions)[1] + names))
     return sorted({ACTIVE[sat_name] for sat_name in names}), names
@@ -241,17 +241,28 @@ def _same_satellite(name: str, celestrak_name: str) -> bool:
     return bool(given and official) and (given in official or official in given)
 
 
+def call_origins() -> dict[str, dict[str, Any]]:
+    """Source entry of the orbit of each satellite defined in the current call: CelesTrak or the user's TLE lines."""
+    return (_CALL.get() or {}).get("ORIGINS", {})
+
+
+def call_ceos() -> set[str]:
+    """Satellites defined in the current call whose swath and sensor type came from the CEOS MIM database."""
+    return (_CALL.get() or {}).get("CEOS", set())
+
+
 def call_tles() -> dict[str, tuple[str, str]]:
     """TLE lines of the satellites defined in the current call: {name: (line1, line2)}."""
     return (_CALL.get() or {}).get("TLES", {})
 
 
 def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], float, tuple[str, str],
-                                                    dict[str, str]]:
+                                                    dict[str, str], dict[str, Any], bool]:
     """
     Check a satellite defined in a call and build its catalogue entries. ValueError on invalid input.
 
-    Returns (name, mission, sensor model, latency in hours, TLE lines, note on the orbit's and swath's source).
+    Returns (name, mission, sensor model, latency in hours, TLE lines, note on the orbit's and swath's source,
+    source entry of the orbit, whether the swath came from CEOS).
 
     Args:
         spec: name; optional norad_id or tle_line1 + tle_line2 (else the name is looked up: saved orbits, CEOS
@@ -295,36 +306,35 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
         if not (line1.startswith("1 ") and line2.startswith("2 ") and len(line1) >= 69 and len(line2) >= 69):
             raise ValueError(f"{name}: tle_line1/tle_line2 must be the two 69-character TLE lines starting with "
                              "'1 ' and '2 '.")
-        note = {"name": name}
+        note, origin = {"name": name}, {"source": "TLE lines given by the user"}
     elif norad_id > 0:
         by_name = None if saved_tle(norad_id=norad_id) else saved_tle(name=name)
         if by_name:  # a NORAD id not among the saved active satellites, but the name is: the id was likely wrong
-            saved_name, line1, line2 = by_name
+            saved_name, line1, line2, origin = by_name
             note = {"name": name, "orbit": f"NORAD {norad_of(line1)}: {saved_name} (found by name)",
                     "warning": f"NORAD {norad_id} is not among the active satellites; the satellite named {name} "
-                               f"is NORAD {norad_of(line1)} and was used. Leave norad_id out unless the user "
-                               "gave it."}
+                               f"is NORAD {norad_of(line1)} and was used."}
         else:
-            celestrak_name, line1, line2 = fetch_tle_by_norad(norad_id)
+            celestrak_name, line1, line2, origin = fetch_tle_by_norad(norad_id)
             note = {"name": name, "orbit": f"NORAD {norad_id}: {celestrak_name}"}
             if not _same_satellite(name, celestrak_name):
-                note["warning"] = (f"NORAD {norad_id} is {celestrak_name}, which does not look like {name}. If it "
-                                   "is another satellite, these results are wrong: leave norad_id out to look the "
-                                   "name up, or call find_satellite.")
+                note["warning"] = (f"NORAD {norad_id} is {celestrak_name}, which does not look like {name}: the "
+                                   f"results are for {celestrak_name}.")
     else:
         found = saved_tle(name=name)
         alias_norad = None if found else ceos.norad_for_name(name)
         if alias_norad:  # a name CEOS knows, e.g. 'RADARSAT Constellation Mission 1' for RCM 1
             with contextlib.suppress(ValueError):  # no orbit for that id: look the name up below
                 found = fetch_tle_by_norad(alias_norad)
-        sat_name, line1, line2 = found or fetch_tle_by_name(name)
+        sat_name, line1, line2, origin = found or fetch_tle_by_name(name)
         note = {"name": name, "orbit": f"NORAD {norad_of(line1)}: {sat_name} (found by name)"}
     orbit = EarthSatellite(line1, line2, name, load.timescale(builtin=True))  # raises if the TLE cannot be read
     if "orbit" not in note:
         note["orbit"] = f"TLE given in the call, epoch {orbit.epoch.utc_strftime('%Y-%m-%d')}"
+        origin["as_of_utc"] = orbit.epoch.utc_strftime("%Y-%m-%dT%H:%M:%SZ")  # the user's lines: their epoch
 
     # Swath and sensor type: as given, else from the satellite's CEOS instrument.
-    optical = spec.get("optical")
+    optical, from_ceos = spec.get("optical"), near_km is None
     if near_km is None:
         try:
             near_km, far_km, ceos_optical, note["sensor"] = ceos.sensor_defaults(norad_of(line1), line2,
@@ -336,7 +346,7 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
                     "near_km": float(near_km), "far_km": float(far_km), "repeat_days": 0,
                     "optical": True if optical is None else bool(optical),
                     "descending_only": bool(spec.get("descending_only", False))}
-    return name, mission, sensor_model, latency_h, (line1, line2), note
+    return name, mission, sensor_model, latency_h, (line1, line2), note, origin, from_ceos
 
 
 @contextmanager
@@ -353,7 +363,8 @@ def call_satellites(entries: list[str | dict[str, Any]] | None) -> Iterator[list
     if not entries:
         yield None
         return
-    layer: dict[str, dict[str, Any]] = {"ACTIVE": {}, "SENSORS": {}, "LATENCY_H": {}, "TLES": {}, "NOTES": {}}
+    layer: dict[str, Any] = {"ACTIVE": {}, "SENSORS": {}, "LATENCY_H": {}, "TLES": {}, "NOTES": {}, "ORIGINS": {},
+                             "CEOS": set()}
     names = []
     catalogue_keys = {name_key(sat_name): sat_name for sat_name in ACTIVE}
     for entry in entries:
@@ -364,13 +375,16 @@ def call_satellites(entries: list[str | dict[str, Any]] | None) -> Iterator[list
                 names.append(catalogue_keys[name_key(entry)])
                 continue
             entry = {"name": entry}  # any other satellite: its orbit and swath are looked up
-        name, mission, sensor_model, latency_h, tle, note = _define_satellite(entry)
+        name, mission, sensor_model, latency_h, tle, note, origin, from_ceos = _define_satellite(entry)
         if name in layer["ACTIVE"]:
             raise ValueError(f"{name} is defined twice.")
         if layer["SENSORS"].get(mission, sensor_model) != sensor_model:
             raise ValueError(f"Satellites of mission {mission} must share the same sensor model.")
         layer["ACTIVE"][name], layer["SENSORS"][mission] = mission, sensor_model
         layer["LATENCY_H"][mission], layer["TLES"][name], layer["NOTES"][name] = latency_h, tle, note
+        layer["ORIGINS"][name] = origin
+        if from_ceos:
+            layer["CEOS"].add(name)
         names.append(name)
     token = _CALL.set(layer)
     try:

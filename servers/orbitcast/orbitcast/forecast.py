@@ -15,16 +15,20 @@ Functions return plain dicts and raise ValueError with a fix-it message; server.
 """
 
 import datetime as dt
+import json
 from typing import Any
 
 from shapely.geometry.base import BaseGeometry
 
+from . import ceos
 from .catalog import (
     ACTIVE,
     CATALOG_INFO,
     LATENCY_H,
     SENSORS,
     available_utc,
+    call_ceos,
+    call_tles,
     refresh_catalog,
     select_satellites,
     source_of,
@@ -58,37 +62,81 @@ def window(start: str, end: str, default_days: float, days: float = 0) -> tuple[
     today = f"Today is {now:%Y-%m-%d} (UTC)."
     if s < now - dt.timedelta(days=1):
         raise ValueError(f"start {_iso(s)} is in the past. {today} OrbitCast only forecasts: it cannot tell what "
-                         "was already imaged. If the user asked about the past, say so and point to the archives "
-                         "(Sentinel: https://browser.dataspace.copernicus.eu, Landsat: https://earthexplorer.usgs.gov); "
-                         "do not answer with a future window instead. For the future, leave start empty and use days=N.")
+                         "was already imaged. Past images are in the archives (Sentinel: "
+                         "https://browser.dataspace.copernicus.eu, Landsat: https://earthexplorer.usgs.gov). An "
+                         "empty start means now; days=N gives the next N days.")
     if e <= s:
-        raise ValueError(f"end {_iso(e)} is not after start {_iso(s)}. {today} Leave end empty and use days=N.")
+        raise ValueError(f"end {_iso(e)} is not after start {_iso(s)}. {today} days=N gives N days from start.")
     return s, e
 
 
-def sources(provenance: dict[str, Any]) -> dict[str, Any]:
+ESA_PLANS = {"source": "ESA, Copernicus Sentinel Online", "url": "https://sentinels.copernicus.eu",
+             "gave": "Sentinel-1/2 acquisition plans"}
+OPEN_METEO = {"source": "Open-Meteo", "url": "https://open-meteo.com", "licence": "CC BY 4.0",
+              "gave": "cloud forecast at the pass times"}
+
+
+def sources(provenance: dict[str, Any]) -> list[dict[str, Any]]:
     """
-    What the model needs to know about the data behind a result, from the full provenance: orbit data age and
-    problems, ESA plan horizons and the cloud source. File names, hashes and sensor models stay out.
+    The data sources a result used, one entry each with its link, for the answer to name: where each
+    satellite's orbit came from (CelesTrak with the date of its copy, or TLE lines the user gave), the CEOS MIM
+    database for swaths it gave, ESA's plans with their horizon, Open-Meteo for clouds. File names, hashes and
+    sensor models stay out.
 
     Args:
-        provenance: provenance from predict_geometric / planned_takes / cloud_series (S1/S2 plans under
-            'S1_plan' / 'S2_plan').
+        provenance: provenance from predict_geometric / satellites / planned_takes / cloud_series (S1/S2 plans
+            under 'S1_plan' / 'S2_plan', or 'plan_horizon_utc').
     """
-    summary: dict[str, Any] = {}
-    if provenance.get("tle_fetched_utc"):
-        saved = " (saved in the image)" if provenance.get("tle_saved_in") == "image" else ""
-        summary["orbits"] = f"CelesTrak TLE (SGP4), fetched {provenance['tle_fetched_utc']}{saved}"
-    for key in ("warning", "no_orbit_data", "too_old", "age_warning"):
-        if provenance.get(key):
-            summary["orbits_" + key] = provenance[key]
-    horizons = {sat: horizon for mission in ("S1", "S2")
-                for sat, horizon in provenance.get(f"{mission}_plan", {}).get("plan_horizon_utc", {}).items()}
+    entries: dict[str, dict[str, Any]] = {}  # one entry per distinct orbit origin, listing its satellites
+    for sat_name, origin in sorted(provenance.get("orbit_sources", {}).items()):
+        key = json.dumps(origin, sort_keys=True)
+        entries.setdefault(key, {**origin, "gave": "orbits (TLE), propagated with SGP4", "satellites": []})
+        entries[key]["satellites"].append(sat_name)
+    used = list(entries.values())
+    from_ceos = sorted(call_ceos() & set(provenance.get("orbit_sources", {})))
+    if from_ceos:
+        used.append({**ceos.SOURCE, "gave": "swath and sensor type", "satellites": from_ceos})
+    horizons = {**provenance.get("plan_horizon_utc", {}),
+                **{sat: horizon for mission in ("S1", "S2")
+                   for sat, horizon in provenance.get(f"{mission}_plan", {}).get("plan_horizon_utc", {}).items()}}
     if horizons:
-        summary["esa_plan_horizon_utc"] = horizons
+        used.append({**ESA_PLANS, "plan_until_utc": horizons})
     if provenance.get("cloud_source"):
-        summary["clouds"] = provenance["cloud_source"]
-    return summary
+        used.append(OPEN_METEO)
+    return used
+
+
+def orbit_problems(provenance: dict[str, Any]) -> list[str]:
+    """
+    Orbit data problems for the model: satellites without orbit, orbits too old to use or aging, no saved copy.
+
+    Args:
+        provenance: provenance from satellites / predict_geometric.
+    """
+    problems = []
+    if provenance.get("no_orbit_data"):
+        problems.append(f"no orbit data, not forecast: {', '.join(provenance['no_orbit_data'])}")
+    if provenance.get("too_old"):
+        problems.append(f"orbits older than 14 days, not used: {', '.join(provenance['too_old'])}")
+    if provenance.get("age_warning"):
+        problems.append(provenance["age_warning"])
+    if provenance.get("warning"):
+        problems.append(provenance["warning"])
+    return problems
+
+
+def describe_sources(result: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
+    """
+    Add `sources` (and `orbit_warnings` when the orbit data has problems) to a tool result; returns the result.
+
+    Args:
+        result: the tool result.
+        provenance: the full provenance behind it.
+    """
+    result["sources"] = sources(provenance)
+    if problems := orbit_problems(provenance):
+        result["orbit_warnings"] = problems
+    return result
 
 
 def why_no_pass(skipped: dict[str, int], provenance: dict[str, Any], min_coverage_pct: float) -> str:
@@ -104,23 +152,25 @@ def why_no_pass(skipped: dict[str, int], provenance: dict[str, Any], min_coverag
     """
     parts = []
     if skipped.get("night"):
-        parts.append(f"{skipped['night']} passes were at night: an optical image needs daylight, a wider swath "
-                     "does not change that")
+        parts.append(f"{skipped['night']} passes were at night, when an optical sensor cannot image")
     if skipped.get("below_min_coverage"):
-        parts.append(f"{skipped['below_min_coverage']} passes covered less than {min_coverage_pct:g}% of the area "
-                     "(lower min_coverage_pct to list them)")
+        parts.append(f"{skipped['below_min_coverage']} passes covered less than min_coverage_pct "
+                     f"({min_coverage_pct:g}%) of the area")
+    defined = call_tles()  # satellites defined in this call: their swath is an instrument swath, not a fixed one
     for sat_name, miss in provenance.get("nearest_miss", {}).items():
-        parts.append(f"{sat_name}'s closest usable pass ({miss['time_utc']}) has its ground track "
-                     f"{miss['track_km_from_area']} km from the area, outside its swath. Tell the user; widen "
-                     "swath_km only if they say how far it can tilt (do not pick a width yourself): a swath "
-                     f"centred on the track would need about {miss['swath_km_to_cover']} km to cover the area")
+        text = (f"{sat_name}'s closest usable pass ({miss['time_utc']}) has its ground track "
+                f"{miss['track_km_from_area']} km from the area, outside its swath")
+        if sat_name in defined:
+            text += (f"; a swath centred on the track would have to be about {miss['swath_km_to_cover']} km wide to "
+                     f"cover the area; OrbitCast has no data on whether or how far {sat_name} can tilt")
+        parts.append(text)
     for sat_name, dark in provenance.get("only_dark_passes", {}).items():
-        parts.append(f"all {dark['passes']} passes of {sat_name} near the area came in darkness (local solar time "
-                     f"{dark['local_solar_time']}), so none can give an optical image: say so, a longer window "
-                     "in the same season gives the same answer")
+        parts.append(f"all {dark['passes']} passes of {sat_name} near the area are in darkness (local solar time "
+                     f"{dark['local_solar_time']}), so none gives an optical image; in the same season its passes "
+                     "here keep the same lighting")
     if not parts:
-        parts.append("No usable pass came near the area in this window (optical satellites count only daylight "
-                     "passes, descending_only drops ascending ones): try more days")
+        parts.append("No usable pass came near the area in this window (optical sensors image in daylight only; "
+                     "descending_only keeps descending passes only)")
     return "; ".join(parts) + "."
 
 
@@ -199,7 +249,10 @@ def catalogue() -> dict[str, Any]:
         else:
             row["warning"] = "no orbit data (TLE) found: cannot be forecast"
         rows.append(row)
-    return {"satellites": rows, "catalogue": CATALOG_INFO, "provenance": prov}
+    result = describe_sources({"satellites": rows, "catalogue": CATALOG_INFO}, prov)
+    if any(row["source"] == "ESA acquisition plans" for row in rows):
+        result["sources"].append({**ESA_PLANS, "gave": "the Sentinel-1/2 units ESA plans for"})
+    return result
 
 
 def passes(aoi: str, start: str = "", end: str = "", satellite_names: list[str] | None = None,
@@ -217,8 +270,8 @@ def passes(aoi: str, start: str = "", end: str = "", satellite_names: list[str] 
     g = parse_aoi(aoi)
     s, e = window(start, end, 7, days)
     found, skipped, prov = predict_geometric(g, s, e, satellite_names, min_coverage_pct)
-    result = {"window": [_iso(s), _iso(e)], "aoi_km2": round(area_km2(g)), "passes": found, "skipped": skipped,
-              "sources": sources(prov)}
+    result = describe_sources({"window": [_iso(s), _iso(e)], "aoi_km2": round(area_km2(g)), "passes": found,
+                               "skipped": skipped}, prov)
     if (not found or prov.get("nearest_miss") or prov.get("only_dark_passes")) and (note := why_no_pass(skipped, prov, min_coverage_pct)):
         result["note"] = note
     return result
@@ -393,7 +446,7 @@ def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) 
     """
     name = satellite.upper().strip()
     if name not in ACTIVE:
-        raise ValueError(f"Unknown satellite '{satellite}'. Use one of {sorted(ACTIVE)}.")
+        raise ValueError(f"Unknown satellite '{satellite}'. Catalogue satellites: {sorted(ACTIVE)}.")
     if not reference_time_utc:
         raise ValueError("reference_time_utc is required: the sensing time of the reference scene, e.g. a time_utc "
                          "from forecast_observations or predict_passes.")
@@ -406,20 +459,21 @@ def revisits(satellite: str, reference_time_utc: str, aoi: str, count: int = 3) 
     rep = dt.timedelta(days=repeat)
     now = dt.datetime.now(UTC)
     k = max(1, int((now - ref) / rep) + 1)
-    out, missed = [], 0
+    out, missed, prov = [], 0, {}
     for i in range(k, k + count):
         t = ref + i * rep
         item = {"time_utc": _iso(t), "cycles_after_reference": i, "confidence": "repeat_cycle"}
         if (t - now).days <= MAX_HORIZON_DAYS:
-            ps, _, _ = predict_geometric(g, t - dt.timedelta(minutes=20), t + dt.timedelta(minutes=20),
-                                         [name], 1.0, include_unusable=True)
+            ps, _, prov = predict_geometric(g, t - dt.timedelta(minutes=20), t + dt.timedelta(minutes=20),
+                                            [name], 1.0, include_unusable=True)
             if ps:
                 item.update(time_utc=ps[0]["time_utc"], coverage_pct=ps[0]["coverage_pct"], confidence="geometric",
                             expected_available_utc=ps[0]["expected_available_utc"])
             else:  # the orbit does not pass here then: the reference time is not a pass of this satellite
                 item["confidence"], missed = "no_pass_found", missed + 1
         out.append(item)
-    result = {"satellite": name, "reference_time_utc": _iso(ref), "repeat_days": repeat, "revisits": out}
+    result = describe_sources({"satellite": name, "reference_time_utc": _iso(ref), "repeat_days": repeat,
+                               "revisits": out}, prov)
     if missed:
         result["warnings"] = [f"Orbit prediction finds no pass of {name} over the area within 20 min of {missed} of "
                               "these dates: the reference time is probably not a pass of this satellite. Use a "
@@ -438,11 +492,11 @@ def _orbit_revisits(name: str, aoi: BaseGeometry, ref: dt.datetime, count: int) 
         ref: reference acquisition time; a pass of `name` must lie within 20 minutes of it.
         count: number of revisits to return.
     """
-    near_ref, _, _ = predict_geometric(aoi, ref - dt.timedelta(minutes=20), ref + dt.timedelta(minutes=20), [name],
-                                       1.0, include_unusable=True, track_offsets=True)
+    near_ref, _, prov = predict_geometric(aoi, ref - dt.timedelta(minutes=20), ref + dt.timedelta(minutes=20),
+                                          [name], 1.0, include_unusable=True, track_offsets=True)
     if not near_ref:
-        raise ValueError(f"No pass of {name} over the area within 20 min of {_iso(ref)}: give the time of one of "
-                         "its passes, e.g. a time_utc from predict_passes.")
+        raise ValueError(f"No pass of {name} over the area within 20 min of {_iso(ref)}, so it is not the time "
+                         "of one of its passes (predict_passes lists them).")
     reference = min(near_ref, key=lambda p: abs(parse_time(p["time_utc"]) - ref))
     now = dt.datetime.now(UTC).replace(microsecond=0)
     start = max(parse_time(reference["time_utc"]) + dt.timedelta(hours=1), now)
@@ -460,6 +514,7 @@ def _orbit_revisits(name: str, aoi: BaseGeometry, ref: dt.datetime, count: int) 
     result = {"satellite": name, "reference_time_utc": reference["time_utc"],
               "method": f"orbit search: same direction, ground track within {SAME_TRACK_KM:g} km, next "
                         f"{MAX_HORIZON_DAYS} days", "revisits": out}
+    describe_sources(result, prov)
     if len(out) < count:
         result["warnings"] = [f"{len(out)} of {count} revisits found between {_iso(start)} and {_iso(end)}, the "
                               f"{MAX_HORIZON_DAYS}-day orbit horizon: {name} may repeat its ground track less often. "

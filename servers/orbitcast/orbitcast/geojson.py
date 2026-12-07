@@ -24,7 +24,7 @@ from shapely.geometry.base import BaseGeometry
 from .catalog import select_satellites
 from .config import CONF_COLORS
 from .files import save_outputs
-from .forecast import forecast, sources
+from .forecast import describe_sources, forecast
 from .geo import UTC, _iso, parse_aoi, parse_time
 from .orbits import predict_geometric
 from .plans import planned_takes
@@ -231,5 +231,4 @@ def forecast_report(aoi: str, start: str = "", end: str = "", missions: list[str
                                        f"OrbitCast forecast {window_start} to {window_end} UTC: {images} images")
         result["map"] = ("PNG preview + GeoJSON (QGIS, geojson.io). Blue planned, green likely usable, orange not "
                          "confirmed, grey cloudy, black = area of interest; footprints labelled by pass_id.")
-    result["sources"] = sources(result.pop("provenance"))
-    return result
+    return describe_sources(result, result.pop("provenance"))

@@ -130,7 +130,7 @@ def test_missions_and_satellites_add_up():
 
 def test_orbit_source_is_reported_and_a_wrong_id_flagged(monkeypatch):
     from orbitcast import orbits
-    monkeypatch.setattr(orbits, "fetch_tle_by_norad", lambda norad_id: ("ISS (ZARYA)", *TLE))
+    monkeypatch.setattr(orbits, "fetch_tle_by_norad", lambda norad_id: ("ISS (ZARYA)", *TLE, {"source": "x"}))
     with catalog.call_satellites([{**SPEC, "tle_line1": "", "tle_line2": "", "norad_id": 25544}]):
         note = catalog.call_notes()[0]
     assert note["orbit"] == "NORAD 25544: ISS (ZARYA)" and "does not look like SAT-TEST" in note["warning"]
@@ -155,14 +155,15 @@ def test_orbit_is_looked_up_by_name(monkeypatch):
         assert catalog.call_notes()[0]["orbit"] == "NORAD 41335: SAOCOM 1A (found by name)"
     with pytest.raises(ValueError, match=r"no satellite named SAOCOM-1C; close names: \['SAOCOM 1A \(NORAD 41335"):
         orbits.fetch_tle_by_name("SAOCOM-1C")
-    with pytest.raises(ValueError, match="lists no satellite named PRISMA. Give its norad_id"):
+    with pytest.raises(ValueError, match=r"lists no satellite named PRISMA\.$"):
         orbits.fetch_tle_by_name("PRISMA")
     # CEOS knows the name: its NORAD id (43641) is asked first; CelesTrak has none here, so the name is searched
     assert queries[:2] == [{"CATNR": 43641}, {"NAME": "SAOCOM"}]
 
 
-def test_unknown_name_points_to_find_satellite():
-    with pytest.raises(ValueError, match="Call find_satellite"), catalog.call_satellites(["SAT-NOPE"]):
+def test_unknown_name_says_why():
+    with pytest.raises(ValueError, match="No orbit data for the name SAT-NOPE: CelesTrak unreachable"), \
+            catalog.call_satellites(["SAT-NOPE"]):
         pass
 
 
@@ -173,7 +174,7 @@ def test_revisit_needs_a_reference_time():
 
 
 def test_revisit_flags_dates_the_orbit_does_not_confirm(monkeypatch):
-    monkeypatch.setattr(forecast, "predict_geometric", lambda *args, **kwargs: ([], {}, []))
+    monkeypatch.setattr(forecast, "predict_geometric", lambda *args, **kwargs: ([], {}, {}))
     ref = forecast._iso(dt.datetime.now(UTC) - dt.timedelta(days=1))
     result = forecast.revisits("LANDSAT 9", ref, "-0.55,39.25,-0.25,39.55", count=2)
     assert [r["confidence"] for r in result["revisits"]] == ["no_pass_found", "no_pass_found"]
@@ -290,7 +291,7 @@ def test_image_file_is_read_before_celestrak(orbit_files, monkeypatch):
     orbits.save_orbits(orbits.SNAPSHOT_FILE, {"SENTINEL-2A": TLE}, {"tle_fetched_utc": "2026-12-07T04:20:00Z"})
     tles, provenance = orbits.load_tles()
     assert tles == {"SENTINEL-2A": list(TLE)} and provenance["tle_saved_in"] == "image" and not attempts
-    assert "saved in the image" in forecast.sources(provenance)["orbits"]
+    assert orbits.saved_origin(provenance)["copy"] == "saved in the image"
 
 
 def test_old_image_file_asks_celestrak_once_then_waits(orbit_files, monkeypatch):
@@ -366,14 +367,37 @@ def test_duplicate_names_keep_both_satellites():
 
 
 # ---------- Output ----------
-def test_sources_keep_only_what_the_model_needs():
-    provenance = {"tle_source": "x", "tle_fetched_utc": "2026-12-03T13:25:34Z", "propagator": "SGP4",
-                  "swath_km": {"S1": [343, 617]}, "cloud_source": "Open-Meteo",
-                  "S1_plan": {"plan_files": [{"file": "f", "sha256": "abc"}],
-                              "plan_horizon_utc": {"SENTINEL-1C": "2026-12-24T20:13:00Z"}}}
-    assert forecast.sources(provenance) == {
-        "orbits": "CelesTrak TLE (SGP4), fetched 2026-12-03T13:25:34Z",
-        "esa_plan_horizon_utc": {"SENTINEL-1C": "2026-12-24T20:13:00Z"}, "clouds": "Open-Meteo"}
+def test_sources_name_where_each_satellite_orbit_came_from(monkeypatch):
+    """One call mixing the image's CelesTrak copy, a live CelesTrak download and the user's TLE lines."""
+    from orbitcast import orbits
+    saved = {"tle_source": orbits.CELESTRAK_GP + "?GROUP=active&FORMAT=csv", "tle_fetched_utc": "2026-12-07T04:20:00Z",
+             "tle_saved_in": "image"}
+    monkeypatch.setattr(orbits, "load_tles", lambda: ({"SENTINEL-2A": TLE}, saved))
+    live = (TLE[0].replace("41335", "46265"), TLE[1].replace("41335", "46265"))
+    monkeypatch.setattr(orbits, "fetch_tle_by_name",
+                        lambda name: ("SAOCOM 1-B", *live, orbits._live_origin(1796600000)))
+    with catalog.call_satellites(["SENTINEL-2A", {"name": "SAOCOM 1-B", "swath_km": 300}, SPEC]) as names:
+        provenance = orbits.satellites(names)[1]
+        used = forecast.sources({**provenance, "cloud_source": "Open-Meteo",
+                                 "S2_plan": {"plan_horizon_utc": {"SENTINEL-2A": "2026-12-14T18:00:00Z"}}})
+    orbit_entries = [entry for entry in used if entry.get("gave", "").startswith("orbits")]
+    assert [(e["source"], e.get("copy"), e["satellites"]) for e in orbit_entries] == [
+        ("CelesTrak", "downloaded for this satellite", ["SAOCOM 1-B"]),
+        ("TLE lines given by the user", None, ["SAT-TEST"]),
+        ("CelesTrak", "saved in the image", ["SENTINEL-2A"])]
+    assert orbit_entries[2]["as_of_utc"] == "2026-12-07T04:20:00Z" and orbit_entries[1]["as_of_utc"].startswith(
+        "2026-12-03T05:30")  # the user's lines: their epoch
+    assert [entry["source"] for entry in used[3:]] == ["ESA, Copernicus Sentinel Online", "Open-Meteo"]
+    assert used[3]["plan_until_utc"] == {"SENTINEL-2A": "2026-12-14T18:00:00Z"}
+    assert "sha256" not in json.dumps(used) and "propagator" not in json.dumps(used)
+
+
+def test_ceos_is_named_for_the_swaths_it_gave(ceos_and_saved):
+    from orbitcast import orbits
+    with catalog.call_satellites(["RCM 1"]) as names:
+        used = forecast.sources(orbits.satellites(names)[1])
+    assert {"source": "CEOS MIM Database", "url": "https://database.eohandbook.com", "licence": "CC BY 4.0",
+            "gave": "swath and sensor type", "satellites": ["RCM 1"]} in used
 
 
 def test_file_names_are_safe_and_unique():
@@ -454,7 +478,7 @@ def test_find_satellite_by_other_name_part_or_id(ceos_and_saved):
     assert "reaches" in match["instruments"][0]["swath"]  # radar: the band it can reach, from the saved orbit
     cbers = ceos.find("ZY-01-4A")["matches"][0]
     assert cbers["orbit"].startswith("not saved") and [i["name"] for i in cbers["instruments"]][1] == "WFI (CBERS-4A)"
-    assert "do not guess" in ceos.find("NOTASATELLITE")["note"]
+    assert ceos.find("NOTASATELLITE")["note"] == "No satellite matches 'NOTASATELLITE'."
 
 
 def test_name_only_satellite_gets_its_ceos_instrument(ceos_and_saved):
@@ -498,12 +522,19 @@ def test_committed_ceos_file_has_radar_angles():
 
 def test_no_pass_is_explained():
     miss = {"time_utc": "t", "track_km_from_area": 120, "swath_km_to_cover": 260}
-    note = forecast.why_no_pass({"night": 3, "below_min_coverage": 1}, {"nearest_miss": {"SAT-TEST": miss}}, 10)
-    assert "3 passes were at night" in note and "less than 10%" in note and "about 260 km" in note
-    assert "do not pick a width yourself" in note
+    # A catalogue satellite has a fixed swath: only the miss is stated.
+    fixed = forecast.why_no_pass({"night": 3, "below_min_coverage": 1}, {"nearest_miss": {"SENTINEL-2A": miss}}, 10)
+    assert "3 passes were at night" in fixed and "less than min_coverage_pct (10%)" in fixed
+    assert "120 km from the area, outside its swath." in fixed and "260" not in fixed
+    # A satellite defined in the call: the width that would cover the area, and that its tilt is unknown.
+    with catalog.call_satellites([SPEC]):
+        defined = forecast.why_no_pass({}, {"nearest_miss": {"SAT-TEST": miss}}, 10)
+    assert "about 260 km wide" in defined and "no data on whether or how far SAT-TEST can tilt" in defined
     assert "No usable pass came near" in forecast.why_no_pass({}, {}, 10)
     dark = forecast.why_no_pass({}, {"only_dark_passes": {"SAT-TEST": {"passes": 2, "local_solar_time": "18:10"}}}, 10)
-    assert "all 2 passes of SAT-TEST near the area came in darkness (local solar time 18:10)" in dark
+    assert "all 2 passes of SAT-TEST near the area are in darkness (local solar time 18:10)" in dark
+    for text in (fixed, defined, dark, forecast.why_no_pass({}, {}, 10)):  # facts only, no instructions
+        assert not any(word in text.lower() for word in ("do not", "tell the user", "say so", "try ", "lower "))
     with catalog.call_satellites([{**SPEC, "swath_km": 1}]) as names:  # a 1 km swath misses the area
         result = forecast.passes("-0.38,39.47", days=3, satellite_names=names)
     assert result["passes"] or "outside its swath" in result["note"]

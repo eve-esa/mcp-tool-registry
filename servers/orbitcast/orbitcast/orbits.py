@@ -39,7 +39,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 from skyfield.api import EarthSatellite, load, wgs84
 
-from .catalog import ACTIVE, LATENCY_H, SENSORS, available_utc, call_tles, name_key
+from .catalog import ACTIVE, LATENCY_H, SENSORS, available_utc, call_origins, call_tles, name_key
 from .config import CACHE, MAX_HORIZON_DAYS, UA
 from .geo import (
     UTC,
@@ -125,6 +125,32 @@ def norad_of(line1: str) -> int:
 
 _NORAD_TLES: dict[int, tuple[float, tuple[str, str, str]]] = {}  # NORAD id -> (fetch time, TLE), in memory
 _NAME_TLES: dict[str, tuple[float, tuple[str, str, str]]] = {}   # name key -> (fetch time, TLE), in memory
+CELESTRAK_SITE = "https://celestrak.org"
+
+
+def saved_origin(provenance: dict[str, Any]) -> dict[str, Any]:
+    """
+    Where the orbits of load_tles() come from, as a source entry: CelesTrak with the download time and where the
+    copy is kept (any other file is named as its provenance says).
+
+    Args:
+        provenance: load_tles() provenance.
+    """
+    source = str(provenance.get("tle_source", ""))
+    origin: dict[str, Any] = ({"source": "CelesTrak", "url": CELESTRAK_SITE} if source.startswith(CELESTRAK_GP)
+                              else {"source": source or "unknown"})
+    origin["as_of_utc"] = provenance.get("tle_fetched_utc")
+    origin["copy"] = "saved in the image" if provenance.get("tle_saved_in") == "image" else "downloaded by the server"
+    if provenance.get("warning"):
+        origin["copy"] = "older saved copy: " + str(provenance["warning"])
+    return origin
+
+
+def _live_origin(fetched: float) -> dict[str, Any]:
+    """Source entry of an orbit CelesTrak gave for one satellite at `fetched` (epoch seconds)."""
+    return {"source": "CelesTrak", "url": CELESTRAK_SITE,
+            "as_of_utc": _iso(dt.datetime.fromtimestamp(fetched, UTC).replace(microsecond=0)),
+            "copy": "downloaded for this satellite"}
 
 
 def _celestrak_gp(params: dict[str, Any], what: str) -> dict[str, tuple[str, str]]:
@@ -135,8 +161,7 @@ def _celestrak_gp(params: dict[str, Any], what: str) -> dict[str, tuple[str, str
         params: query, e.g. {"CATNR": 44072} or {"NAME": "PRISMA"}.
         what: what is looked up, for the error message, e.g. 'NORAD id 44072'.
     """
-    advice = ("Call find_satellite to check the name or id; else try again later, or use TLE lines the user "
-              "gives (tle_line1/tle_line2). Do not query CelesTrak yourself.")
+    advice = "Orbits can also be given as TLE lines (tle_line1/tle_line2)."
     if down := _celestrak_down():
         raise ValueError(f"No orbit data for {what}: {down}. {advice}")
     try:
@@ -151,28 +176,29 @@ def _celestrak_gp(params: dict[str, Any], what: str) -> dict[str, tuple[str, str
     return _parse_gp_csv(response.text)
 
 
-def saved_tle(name: str = "", norad_id: int = 0) -> tuple[str, str, str] | None:
+def saved_tle(name: str = "", norad_id: int = 0) -> tuple[str, str, str, dict[str, Any]] | None:
     """
-    (saved name, line1, line2) of a satellite in the saved orbits (load_tles()), or None; never asks CelesTrak.
+    (saved name, line1, line2, origin) of a satellite in the saved orbits (load_tles()), or None; never asks
+    CelesTrak. origin is the source entry of those orbits (saved_origin).
 
     Args:
         name: compared without case, spaces or punctuation ('KOMPSAT-3A' finds 'KOMPSAT 3A').
         norad_id: NORAD id, read from TLE line 1; used instead of the name when given.
     """
     try:
-        saved = load_tles()[0]
+        saved, provenance = load_tles()
     except Exception:  # nothing saved and CelesTrak unreachable
         return None
     wanted = name_key(name)
     for sat_name, (line1, line2) in saved.items():
         if (norad_of(line1) == int(norad_id)) if norad_id else (wanted and name_key(sat_name) == wanted):
-            return sat_name, line1, line2
+            return sat_name, line1, line2, saved_origin(provenance)
     return None
 
 
-def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
+def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str, dict[str, Any]]:
     """
-    Current TLE of one satellite: (CelesTrak name, line1, line2).
+    Current TLE of one satellite: (CelesTrak name, line1, line2, origin), origin being its source entry.
 
     Looks first in the saved orbits of every active satellite (load_tles(); line 1 carries the NORAD id), then
     asks CelesTrak; its answers are cached 6 h in memory. ValueError if no TLE can be found for that id.
@@ -184,20 +210,19 @@ def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
         return saved
     cached = _NORAD_TLES.get(norad_id)
     if cached and time.time() - cached[0] < TLE_CACHE_TTL_S:
-        return cached[1]
+        return *cached[1], _live_origin(cached[0])
     found = _celestrak_gp({"CATNR": int(norad_id)}, f"NORAD id {norad_id}")
     if not found:
-        raise ValueError(f"CelesTrak has no current orbit data for NORAD id {norad_id}. Check the id at "
-                         "https://celestrak.org/satcat/search.php, leave norad_id out to look the name up, or pass "
-                         "tle_line1/tle_line2.")
+        raise ValueError(f"CelesTrak has no current orbit data for NORAD id {norad_id} (its catalogue: "
+                         "https://celestrak.org/satcat/search.php).")
     celestrak_name, (line1, line2) = next(iter(found.items()))
-    _NORAD_TLES[norad_id] = (time.time(), (celestrak_name, line1, line2))
-    return celestrak_name, line1, line2
+    _NORAD_TLES[norad_id] = (fetched := time.time(), (celestrak_name, line1, line2))
+    return celestrak_name, line1, line2, _live_origin(fetched)
 
 
-def fetch_tle_by_name(name: str) -> tuple[str, str, str]:
+def fetch_tle_by_name(name: str) -> tuple[str, str, str, dict[str, Any]]:
     """
-    Current TLE of the satellite CelesTrak lists under `name`: (CelesTrak name, line1, line2).
+    Current TLE of the satellite CelesTrak lists under `name`: (CelesTrak name, line1, line2, origin).
 
     Names are compared without case, spaces or punctuation ('SAOCOM-1A' finds 'SAOCOM 1-A'). Looks first in the
     saved orbits of every active satellite (load_tles()), then asks CelesTrak for the name's first word; answers are cached 6 h in
@@ -211,27 +236,25 @@ def fetch_tle_by_name(name: str) -> tuple[str, str, str]:
         return saved
     cached = _NAME_TLES.get(wanted)
     if cached and time.time() - cached[0] < TLE_CACHE_TTL_S:
-        return cached[1]
+        return *cached[1], _live_origin(cached[0])
     # CelesTrak matches a substring of its own spelling, so ask for the first word ('SAOCOM' for 'SAOCOM-1A').
     word = next((part for part in re.split(r"[^A-Z0-9]+", name.upper()) if len(part) >= 3), "")
     if not word:
-        raise ValueError(f"{name}: the name is too short to look up on CelesTrak; give its norad_id "
-                         "(https://celestrak.org/satcat/search.php) or tle_line1/tle_line2.")
+        raise ValueError(f"{name}: the name is too short to look up on CelesTrak; a norad_id or TLE lines "
+                         "identify it instead.")
     found = _celestrak_gp({"NAME": word}, f"the name {name}")
     exact = [(sat_name, tle) for sat_name, tle in found.items() if name_key(sat_name) == wanted]
     if len(exact) == 1:
         sat_name, (line1, line2) = exact[0]
-        _NAME_TLES[wanted] = (time.time(), (sat_name, line1, line2))
-        return sat_name, line1, line2
+        _NAME_TLES[wanted] = (fetched := time.time(), (sat_name, line1, line2))
+        return sat_name, line1, line2, _live_origin(fetched)
     # Everything CelesTrak found for the first word, closest spellings first.
     close = [f"{sat_name} (NORAD {norad_of(line1)})" for sat_name, (line1, _) in
              sorted(found.items(), key=lambda item: not name_key(item[0]).startswith(wanted[:len(word) + 1]))][:10]
     if exact:
-        raise ValueError(f"Several satellites on CelesTrak are named {name}: {close}. Give the norad_id of the one "
-                         "you mean.")
-    raise ValueError(f"CelesTrak lists no satellite named {name}"
-                     + (f"; close names: {close}. Use one of these names or its norad_id." if close else
-                        ". Give its norad_id (https://celestrak.org/satcat/search.php) or tle_line1/tle_line2."))
+        raise ValueError(f"Several satellites on CelesTrak are named {name}: {close}; a norad_id tells them "
+                         "apart.")
+    raise ValueError(f"CelesTrak lists no satellite named {name}" + (f"; close names: {close}." if close else "."))
 
 
 _SAVED: dict[Path, tuple[float, dict[str, Any] | None]] = {}  # file -> (mtime, content): each file is parsed once
@@ -358,6 +381,9 @@ def satellites(names: list[str] | None = None) -> tuple[dict[str, EarthSatellite
     if unknown:
         raise ValueError(f"Unknown satellites {unknown}. Available: {sorted(ACTIVE)}.")
     usable = {sat_name: orbits[sat_name] for sat_name in requested if sat_name in orbits}
+    from_call, from_saved = call_origins(), saved_origin(provenance) if tles else {}
+    provenance = {**provenance, "orbit_sources": {sat_name: from_call.get(sat_name) or from_saved
+                                                  for sat_name in usable}}
     without_orbit = [sat_name for sat_name in requested if sat_name not in orbits and sat_name not in too_old]
     for key, value in (("no_orbit_data", without_orbit), ("too_old", [n for n in too_old if n in requested])):
         if value:
@@ -397,7 +423,7 @@ def predict_geometric(aoi: BaseGeometry, start: dt.datetime, end: dt.datetime, s
         raise ValueError("end must be after start.")
     if (end - start).days > MAX_HORIZON_DAYS:
         raise ValueError(f"Window is {(end - start).days} days; the maximum is {MAX_HORIZON_DAYS}. "
-                         "Use next_revisit_after for longer horizons.")
+                         "next_revisit_after reaches further for satellites with a repeat cycle.")
     orbits, provenance = satellites(sat_names)
 
     # AOI centre, radius (centre to farthest vertex) and area.

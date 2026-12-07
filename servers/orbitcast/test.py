@@ -105,7 +105,8 @@ async def main():
         check("forecast map stays in the output folder", all(Path(f["path"]).parent == OUTPUT_DIR
                                                             for f in ex.get("files") or [{"path": "/"}]))
         check("map passes carry a pass_id", any("pass_id" in p for p in ex.get("timeline", [])))
-        check("compact sources, no provenance", "sources" in ex and "provenance" not in ex, sorted(ex.get("sources", {})))
+        check("compact sources, no provenance", "sources" in ex and "provenance" not in ex,
+              [entry.get("source") for entry in ex.get("sources", [])])
 
         # Reverse query: coverage of a region, with its files
         oa = await call("observed_areas", region="-9.5,36.0,3.4,43.8", days=1)
