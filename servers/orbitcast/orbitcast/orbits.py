@@ -2,7 +2,7 @@
 Orbits: where each satellite will be and which ground it can image. Results here are 'geometric': the satellite
 can image the area, but no acquisition is confirmed.
 
-    load_tles                        orbital elements (TLE) from CelesTrak, cached 6 h in CACHE/tles.json
+    load_tles                        orbital elements from CelesTrak (CSV, kept as TLE lines), cached 6 h in CACHE/tles.json
                                      (stale copy used if CelesTrak is down)
     fetch_tle_by_norad               TLE of one satellite by NORAD id, for satellites defined in a call: from
                                      the load_tles() set if there, else CelesTrak (cached 6 h in memory)
@@ -14,7 +14,9 @@ can image the area, but no acquisition is confirmed.
 """
 
 import contextlib
+import csv
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -25,6 +27,9 @@ from typing import Any
 import httpx
 import numpy as np
 import skyfield
+from sgp4 import exporter, omm
+from sgp4.alpha5 import from_alpha5
+from sgp4.api import Satrec
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 from skyfield.api import EarthSatellite, load, wgs84
@@ -49,25 +54,40 @@ TS = load.timescale(builtin=True)  # skyfield timescale; builtin leap-second tab
 
 
 # ---------- TLEs ----------
-CELESTRAK_GP = "https://celestrak.org/NORAD/elements/gp.php"  # CelesTrak query endpoint for current TLEs
+CELESTRAK_GP = "https://celestrak.org/NORAD/elements/gp.php"  # CelesTrak query endpoint for current orbits
 TLE_CACHE_TTL_S = 6 * 3600  # TLEs are re-downloaded after 6 h
 SCREEN_STEP_S = 60  # predict_geometric: coarse time step to find when a satellite is near the AOI
 REFINE_STEP_S = 10  # predict_geometric: fine time step around each approach
 
 
-def _parse_tle_text(text: str) -> dict[str, tuple[str, str]]:
+def _parse_gp_csv(text: str) -> dict[str, tuple[str, str]]:
     """
-    Split CelesTrak's 3-line TLE text into {NAME: (line1, line2)}.
+    Turn CelesTrak's orbit data in CSV into {NAME: (line1, line2)}.
+
+    CelesTrak has no TLE for catalogue numbers above 99999 (objects catalogued since July 2026), only CSV. sgp4
+    writes the TLE lines from each row, with such numbers in the Alpha-5 form ('A1287' = 101287), which skyfield
+    reads. Rows sgp4 cannot read are skipped.
 
     Args:
-        text: TLE text as returned by CelesTrak (name, line 1, line 2, repeated).
+        text: CSV as returned by CelesTrak with FORMAT=csv (a header row, then one row per satellite).
     """
-    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
     tles = {}
-    for i in range(len(lines) - 2):
-        if lines[i + 1].startswith("1 ") and lines[i + 2].startswith("2 "):
-            tles[lines[i].strip().upper()] = (lines[i + 1], lines[i + 2])
+    for row in csv.DictReader(io.StringIO(text)):
+        with contextlib.suppress(KeyError, ValueError):
+            satrec = Satrec()
+            omm.initialize(satrec, row)
+            tles[row["OBJECT_NAME"].strip().upper()] = exporter.export_tle(satrec)
     return tles
+
+
+def norad_of(line1: str) -> int:
+    """
+    NORAD id written in TLE line 1, also in the Alpha-5 form ('A1287' -> 101287).
+
+    Args:
+        line1: TLE line 1.
+    """
+    return from_alpha5(line1[2:7].strip())
 
 
 _NORAD_TLES: dict[int, tuple[float, tuple[str, str, str]]] = {}  # NORAD id -> (fetch time, TLE), in memory
@@ -85,14 +105,14 @@ def _celestrak_gp(params: dict[str, Any], what: str) -> dict[str, tuple[str, str
     try:
         # Single lookups can take 30 s when CelesTrak is busy.
         with httpx.Client(timeout=45, headers=UA) as http:
-            response = http.get(CELESTRAK_GP, params={**params, "FORMAT": "tle"})
+            response = http.get(CELESTRAK_GP, params={**params, "FORMAT": "csv"})
         if response.status_code == 404:
             return {}
         response.raise_for_status()
     except httpx.HTTPError as ex:
         raise ValueError(f"CelesTrak is unreachable for {what} ({type(ex).__name__}). Try again later, or pass "
                          "tle_line1/tle_line2. Do not query CelesTrak yourself.") from ex
-    return _parse_tle_text(response.text)
+    return _parse_gp_csv(response.text)
 
 
 def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
@@ -107,14 +127,14 @@ def fetch_tle_by_norad(norad_id: int) -> tuple[str, str, str]:
     """
     with contextlib.suppress(Exception):  # no group TLEs available: ask CelesTrak below
         for sat_name, (line1, line2) in load_tles()[0].items():
-            if line1[2:7].strip() == str(norad_id):
+            if norad_of(line1) == int(norad_id):
                 return sat_name, line1, line2
     cached = _NORAD_TLES.get(norad_id)
     if cached and time.time() - cached[0] < TLE_CACHE_TTL_S:
         return cached[1]
     found = _celestrak_gp({"CATNR": int(norad_id)}, f"NORAD id {norad_id}")
     if not found:
-        raise ValueError(f"CelesTrak has no current orbit data (TLE) for NORAD id {norad_id}. Check the id at "
+        raise ValueError(f"CelesTrak has no current orbit data for NORAD id {norad_id}. Check the id at "
                          "https://celestrak.org/satcat/search.php, leave norad_id out to look the name up, or pass "
                          "tle_line1/tle_line2.")
     celestrak_name, (line1, line2) = next(iter(found.items()))
@@ -153,7 +173,7 @@ def fetch_tle_by_name(name: str) -> tuple[str, str, str]:
         _NAME_TLES[wanted] = (time.time(), (sat_name, line1, line2))
         return sat_name, line1, line2
     # Everything CelesTrak found for the first word, closest spellings first.
-    close = [f"{sat_name} (NORAD {line1[2:7].strip()})" for sat_name, (line1, _) in
+    close = [f"{sat_name} (NORAD {norad_of(line1)})" for sat_name, (line1, _) in
              sorted(found.items(), key=lambda item: not name_key(item[0]).startswith(wanted[:len(word) + 1]))][:10]
     if exact:
         raise ValueError(f"Several satellites on CelesTrak are named {name}: {close}. Give the norad_id of the one "
@@ -173,7 +193,7 @@ def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
     CACHE.mkdir(parents=True, exist_ok=True)
     cache_file = CACHE / "tles.json"
     # The query list is stored with the cache, so a cache written for other queries is not reused.
-    queries = ["NAME=SENTINEL", "NAME=LANDSAT"]
+    queries = ["NAME=SENTINEL&FORMAT=csv", "NAME=LANDSAT&FORMAT=csv"]
     try:
         cached = json.loads(cache_file.read_text())
     except (OSError, ValueError):  # missing or unreadable: download
@@ -188,9 +208,9 @@ def load_tles() -> tuple[dict[str, tuple[str, str]], dict[str, Any]]:
 
             # Sentinel and Landsat downloads (one request per group, all units)
             for group in ("SENTINEL", "LANDSAT"):
-                response = http.get(CELESTRAK_GP, params={"NAME": group, "FORMAT": "tle"})
+                response = http.get(CELESTRAK_GP, params={"NAME": group, "FORMAT": "csv"})
                 response.raise_for_status()
-                tles.update(_parse_tle_text(response.text))
+                tles.update(_parse_gp_csv(response.text))
 
         provenance = {"tle_source": f"{CELESTRAK_GP} ({', '.join(queries)})",
                       "tle_fetched_utc": _iso(dt.datetime.now(UTC))}

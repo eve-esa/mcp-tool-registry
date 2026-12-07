@@ -272,3 +272,21 @@ def test_save_outputs_writes_geojson_and_png():
     assert [entry["mime_type"] for entry in saved] == ["application/geo+json", "image/png"]
     png = Path(saved[1]["path"])
     assert png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and png.parent == files.OUTPUT_DIR
+
+
+def test_celestrak_csv_becomes_tle_lines_also_for_six_digit_ids():
+    from orbitcast import orbits
+    csv_text = (
+        "OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,"
+        "MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,"
+        "MEAN_MOTION_DOT,MEAN_MOTION_DDOT\n"
+        "TERRA,1999-068A,2026-12-04T06:12:35.040096,14.62034481,.00020147,97.9238,20.8648,146.4909,277.9939,"
+        "0,U,25994,999,43444,.72861458E-4,.321E-5,0\n"
+        "FLOCK 4J-12,2026-227DA,2026-12-03T11:04:16.586112,15.17367341,.00027869,97.4371,45.8628,346.3432,"
+        "13.7726,0,U,101287,999,950,.20026388E-3,.3932E-4,0\n")
+    tles = orbits._parse_gp_csv(csv_text)
+    # The same lines CelesTrak's TLE format gives for Terra; the 6-digit id in the Alpha-5 form.
+    assert tles["TERRA"][0] == "1 25994U 99068A   26338.25873889  .00000321  00000-0  72861-4 0  9997"
+    assert tles["FLOCK 4J-12"][0].startswith("1 A1287U 26227DA")
+    assert [orbits.norad_of(line1) for line1, _ in tles.values()] == [25994, 101287]
+    assert orbits._parse_gp_csv("No GP data found") == {}

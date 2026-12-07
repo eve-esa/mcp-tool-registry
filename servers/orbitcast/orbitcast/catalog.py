@@ -258,7 +258,7 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
     """
     from skyfield.api import EarthSatellite, load  # local: keeps the catalogue light to import
 
-    from .orbits import fetch_tle_by_name, fetch_tle_by_norad  # local: orbits imports the catalogue
+    from .orbits import fetch_tle_by_name, fetch_tle_by_norad, norad_of  # local: orbits imports the catalogue
 
     name = str(spec.get("name") or "").upper().strip()
     if not name:
@@ -301,7 +301,7 @@ def _define_satellite(spec: dict[str, Any]) -> tuple[str, str, dict[str, Any], f
                              "'1 ' and '2 '.")
     else:
         celestrak_name, line1, line2 = fetch_tle_by_name(name)
-        note = {"name": name, "orbit": f"CelesTrak NORAD {line1[2:7].strip()}: {celestrak_name} (found by name)"}
+        note = {"name": name, "orbit": f"CelesTrak NORAD {norad_of(line1)}: {celestrak_name} (found by name)"}
     orbit = EarthSatellite(line1, line2, name, load.timescale(builtin=True))  # raises if the TLE cannot be read
     if norad_id <= 0 and spec.get("tle_line1"):
         note = {"name": name, "orbit": f"TLE given in the call, epoch {orbit.epoch.utc_strftime('%Y-%m-%d')}"}
