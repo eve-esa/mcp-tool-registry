@@ -8,8 +8,9 @@ on:
       - "!servers/eve_retrieval/README.md"
       - "!servers/eve_retrieval/CITATION.cff"
       - "shared/**"
-      - "scripts/deploy_server.py"
-      - ".github/workflows/deploy-eve-retrieval.yml"
+  # Changes to scripts/deploy_server.py or to this workflow do not redeploy
+  # eve_retrieval to every environment: they apply at its next deploy. To apply
+  # them now, run this workflow by hand (Run workflow) and pick an environment.
   workflow_dispatch:
     inputs:
       env:
