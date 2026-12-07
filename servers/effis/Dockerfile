@@ -2,6 +2,8 @@
 # EFFIS MCP image: same layout as ../../shared/Dockerfile, plus the EFFIS
 # ``modis.ba.poly`` shapefile fetched at *build* time into ``effis_layer/``
 # (historical date queries in ``server.py`` use this cache; no runtime download).
+# deploy.yaml rebuilds the image daily, so the copy is normally under a day old.
+# If the download fails, the build fails and the previous image keeps running.
 FROM python:3.13-slim
 
 WORKDIR /app

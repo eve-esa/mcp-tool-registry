@@ -12,9 +12,10 @@ For the protocol itself (tools, resources, prompts, and the loop an agent uses w
 2. [Quick Start](#quick-start)
 3. [Step-by-Step Guide](#step-by-step-guide)
 4. [Returning Files](#returning-files)
-5. [Local Testing](#local-testing)
-6. [Secrets and Environment Variables](#secrets-and-environment-variables)
-7. [CI Rules and PR Checklist](#ci-rules-and-pr-checklist)
+5. [Data Downloaded at Build Time](#data-downloaded-at-build-time)
+6. [Local Testing](#local-testing)
+7. [Secrets and Environment Variables](#secrets-and-environment-variables)
+8. [CI Rules and PR Checklist](#ci-rules-and-pr-checklist)
 
 ---
 
@@ -22,13 +23,14 @@ For the protocol itself (tools, resources, prompts, and the loop an agent uses w
 
 ```
 .github/workflows/
-    deploy.yml          # Deploys servers to AgentCore on push to main
+    deploy.yml          # Deploys servers to AgentCore on push to main, and on schedule (deploy.yaml)
     pr-checks.yml       # Validates PRs before merge
     sync-readmes.yml    # Writes server README citation sections after merge
 scripts/
     citation.py         # Validates CITATION.cff and generates the README citation section
+    deploy_config.py    # Reads servers/<name>/deploy.yaml
     deploy_server.py    # Build + deploy logic (used by CI)
-    detect_changed.py   # Detects which servers changed in a push
+    detect_changed.py   # Detects which servers changed in a push, or are due a scheduled rebuild
     validate_pr.py      # PR validation checks
     schemas/            # Official CFF 1.2.0 JSON Schema
 shared/
@@ -58,6 +60,7 @@ Each server directory contains:
 | `.env.template` | No | Secret placeholders; CI substitutes them at deploy time |
 | `test.py` | No (recommended) | Local test script |
 | `Dockerfile` | No | Replaces `shared/Dockerfile`; a server that returns files uses it to start the launcher |
+| `deploy.yaml` | No | Rebuilds the server on a schedule, so data its `Dockerfile` downloads stays current |
 
 You may include additional Python modules, data files, or subdirectories — everything in your server folder is copied into the Docker image.
 
@@ -400,6 +403,25 @@ Do not return a container path from a plain `python server.py`: nothing outside 
 
 ---
 
+## Data Downloaded at Build Time
+
+Some servers need a dataset that is too slow to download on every call, such as the EFFIS burnt-area shapefile. Download it in your server's `Dockerfile`, so it is part of the image. A server is only rebuilt when its code changes, so add `deploy.yaml` to rebuild it on a schedule:
+
+```yaml
+# servers/my_server/deploy.yaml
+rebuild: daily     # daily | weekly (Mondays)
+```
+
+The scheduled deploy runs every day at 04:17 UTC from `main` and rebuilds the servers that are due. Merging a change to `deploy.yaml` alone does not deploy; the next scheduled run does. See `servers/effis/deploy.yaml` and `servers/effis/Dockerfile`.
+
+1. Put the download near the end of the `Dockerfile`, after the dependencies, and make it fail the build when the data is missing (`curl -f`, then `test -f <file>`). A failed build leaves the previous image running.
+2. Download only what the server needs. Every rebuild downloads it again.
+3. In the server, say how old the data is when a question may need newer data than the image holds.
+
+The deploy keeps the 5 most recent images of each server in ECR: the running one and the 4 before it, for a rollback.
+
+---
+
 ## Local Testing
 
 ### stdio mode (MCP clients)
@@ -621,6 +643,7 @@ Every PR is validated automatically. Here is the full set of rules at a glance:
 | No secrets in files | `.env` files, `*.pem`, `*.key`, `credentials.json`, `token.json` are blocked |
 | No secrets in code | Source files are scanned for hardcoded passwords, API keys, AWS credentials, and tokens |
 | Env template format | `.env.template` must use `${PLACEHOLDER}` syntax for secrets |
+| Deploy settings | `deploy.yaml`, when present, holds only `rebuild: daily` or `rebuild: weekly` |
 | File size limit | No file may exceed 5 MB |
 | Lint | `ruff` runs on the changed server directory |
 | Docker build | The image must build with `servers/<name>/Dockerfile` when it exists, otherwise with `shared/Dockerfile` |
@@ -639,6 +662,7 @@ Copy this checklist into your PR description:
 - [ ] No hardcoded secrets in source code (use `os.environ` / `os.getenv`)
 - [ ] `.env.template` uses `${PLACEHOLDER}` syntax for secrets (if applicable)
 - [ ] `environment.yaml` lists each user account, with `header`, and no secret values (if applicable)
+- [ ] `deploy.yaml` sets `rebuild: daily` or `weekly` if the `Dockerfile` downloads data that changes (if applicable)
 - [ ] No files larger than 5 MB
 - [ ] Local test passes (`python test.py` or manual curl test)
 - [ ] Docker build succeeds (`docker buildx build -f shared/Dockerfile --build-context runtime=shared servers/my_server/`, or `-f servers/my_server/Dockerfile` when the server has one)
