@@ -17,13 +17,14 @@ whether an optical image is likely to be cloud-free, and when the product can be
 | Source | Used for |
 |---|---|
 | [CelesTrak](https://celestrak.org) | Orbital elements (TLE), propagated with SGP4 |
+| [SatChecker](https://satchecker.cps.iau.org) (IAU CPS) | The same orbital elements when CelesTrak does not answer (SatChecker's come from Space-Track and CelesTrak) |
 | [ESA Sentinel Online](https://sentinels.copernicus.eu/copernicus/sentinel-1/acquisition-plans) | Sentinel-1/2 acquisition plans (KML) |
 | [Open-Meteo](https://open-meteo.com) | Cloud forecast at the overpass time (optical sensors only) |
 | [CEOS MIM Database](https://database.eohandbook.com) (CC BY 4.0) | Satellite names and NORAD ids, imaging instruments and their swath, radar look side and incidence angles (`orbitcast/data/ceos_missions.json`) |
 
 Every result lists under `sources` the sources that call used, one entry each with its link. Orbits are listed by where each satellite's orbit came
-from, so one call can show several: the CelesTrak copy saved in the image (with its date), a CelesTrak download for
-one satellite, or the TLE lines the user gave (with their epoch). ESA's plans are listed the same way, by the copy
+from, so one call can show several: the CelesTrak (or SatChecker) copy saved in the image (with its date), a
+download for one satellite, or the TLE lines the user gave (with their epoch). ESA's plans are listed the same way, by the copy
 of ESA's plan list they came from (saved in the image or downloaded by the server, with its date), with how far
 each satellite's plan reaches. For example:
 
@@ -36,7 +37,8 @@ each satellite's plan reaches. For example:
 ]
 ```
 
-Orbit data problems (no orbit, orbits too old, CelesTrak unreachable) are listed under `orbit_warnings`.
+Orbit data problems (no orbit, orbits too old, CelesTrak and SatChecker unreachable) are listed under
+`orbit_warnings`.
 
 ## Tools
 
@@ -71,7 +73,8 @@ instruments on the ISS, are told apart by name (`DESIS-on-ISS`).
 
 - **Orbit:** from `tle_line1`/`tle_line2` given in the call, else by `norad_id`, else by name: the orbits saved in
   the image first (see Limitations), then a CEOS name or other name, then CelesTrak (`SAOCOM-1A` finds
-  `SAOCOM 1-A`; an unknown or ambiguous name returns the close names with their NORAD ids). A `norad_id` that is
+  `SAOCOM 1-A`; an unknown or ambiguous name returns the close names with their NORAD ids), then, when CelesTrak
+  does not answer, SatChecker (by NORAD id, or by the exact name). A `norad_id` that is
   not among the saved active satellites while the name is gives way to the name, with a warning.
 - **Swath and sensor type:** from `swath_km` (centred on the track) or `near_km`/`far_km` (side-looking) if given,
   else from the satellite's CEOS instrument: `instrument` if given, else the one reaching widest (a radar with known
@@ -213,11 +216,15 @@ The cache falls back to the system temp dir if the default is not writable.
   request waits 15 minutes before asking again. If ESA is down at build time, the build goes on and the server
   downloads the plans itself. The satellite catalogue (which Sentinel units have a current plan) is worked out from
   that plan list at the first call and again every 6 h, without a download while the image copy is in use.
-- Orbit data comes from CelesTrak only. The image build saves the orbits of every active satellite
-  (`orbitcast/snapshot.py`, into `orbitcast/data/`, not committed) and `deploy.yaml` rebuilds the image daily, so
-  they are normally under a day old and calls need no download. If CelesTrak is down at build time, the build fails
-  and the previous image keeps running. The server asks CelesTrak itself only for a satellite missing from that
-  file, or when the file is over 2 days old; after a failed request it waits 15 minutes before asking again.
+- Orbit data comes from CelesTrak, or from SatChecker (IAU CPS) when CelesTrak does not answer. The image build
+  saves the orbits of every active satellite (`orbitcast/snapshot.py`, into `orbitcast/data/`, not committed) and
+  `deploy.yaml` rebuilds the image daily, so they are normally under a day old and calls need no download. If
+  CelesTrak is down at build time, the build takes SatChecker's full set instead (one request: every satellite it
+  tracks, debris and rocket bodies left out); only if both are down does the build fail, and the previous image
+  keeps running. The server downloads orbits itself only for a satellite missing from that file, or when the file
+  is over 2 days old, asking CelesTrak first and SatChecker when CelesTrak does not answer; after a failed request
+  it waits 15 minutes before asking that source again. SatChecker writes some names differently ('SENTINEL 1C');
+  names are compared without spaces or punctuation.
 - Orbits over 7 days old are named in `orbit_warnings` (pass times are less accurate); catalogue orbits over 14
   days old are not used (also named there). TLE lines given in a call are always used.
 - `orbitcast/data/ceos_missions.json` is committed and refreshed by hand (`python -m orbitcast.ceos`, from
@@ -229,7 +236,8 @@ The cache falls back to the system temp dir if the default is not writable.
 
 ## Tests
 
-- `python test.py`: end-to-end through MCP against the live data sources (CelesTrak, ESA, Open-Meteo).
+- `python test.py`: end-to-end through MCP against the live data sources (CelesTrak or SatChecker, ESA,
+  Open-Meteo).
 - `python -m pytest test_unit.py`: offline checks (inputs, satellites defined in a call, plan merge, the
   no-orbit-data fallback, the order of orbit sources and the image build, output files). No network.
 

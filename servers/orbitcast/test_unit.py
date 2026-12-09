@@ -1,7 +1,7 @@
 """
 Offline checks for OrbitCast: python -m pytest test_unit.py
 
-No network: no CelesTrak, ESA or Open-Meteo call. The live end-to-end checks are in test.py.
+No network: no CelesTrak, SatChecker, ESA or Open-Meteo call. The live end-to-end checks are in test.py.
 
     Inputs       AOI parsing (bbox, point, place name) and the time window (past dates, end before start)
     Satellites   a satellite defined in a call is visible only inside that call, also across threads;
@@ -17,6 +17,8 @@ No network: no CelesTrak, ESA or Open-Meteo call. The live end-to-end checks are
                  not again for 15 min; with nothing saved, TLE lines given in the call still work and the
                  catalogue is still listed; old orbits are flagged, then not used; the image build fails
                  without CelesTrak; satellites sharing a name are both kept
+    SatChecker   when CelesTrak does not answer: its full set at build and at runtime (debris left out, names
+                 matched to the catalogue), one satellite by NORAD id or exact name; both down are both named
     ESA plans    the plan list saved in the image is read without asking ESA while its plans reach the current
                  time; past that ESA is asked once, then not again for 15 min; the catalogue is built once and
                  swapped in one step; the image build saves the current plan files and goes on without ESA
@@ -32,6 +34,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -51,11 +54,14 @@ SPEC = {"name": "SAT-TEST", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km"
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch, tmp_path):
-    """No saved orbits or plans, and CelesTrak and ESA marked as just failed, so no test reaches them."""
+    """No saved orbits or plans, and CelesTrak, SatChecker and ESA marked as just failed, so no test reaches them."""
     from orbitcast import orbits, plans
     monkeypatch.setattr(orbits, "SNAPSHOT_FILE", tmp_path / "no_image_file.json")
     monkeypatch.setattr(orbits, "CACHE", tmp_path / "no_cache")
     monkeypatch.setattr(orbits, "_LAST_FAILURE", {"ts": orbits.time.time(), "error": "offline (unit tests)"})
+    monkeypatch.setattr(orbits, "_SATCHECKER_FAILURE", {"ts": orbits.time.time(), "error": "offline (unit tests)"})
+    monkeypatch.setattr(orbits, "_NORAD_TLES", {})
+    monkeypatch.setattr(orbits, "_NAME_TLES", {})
     monkeypatch.setattr(plans, "SAVED_PLAN_DIR", tmp_path / "plans_image")
     monkeypatch.setattr(plans, "SAVED_MANIFEST", tmp_path / "plans_image" / "saved.json")
     monkeypatch.setattr(plans, "PLAN_DIR", tmp_path / "plans_cache")
@@ -276,24 +282,28 @@ def test_forecast_falls_back_to_esa_plans(monkeypatch):
 # ---------- Orbit sources: image file, CelesTrak, saved copies ----------
 @pytest.fixture
 def orbit_files(monkeypatch, tmp_path):
-    """No image file, an empty cache and no CelesTrak failure yet; returns the orbits module."""
+    """No image file, an empty cache and no CelesTrak or SatChecker failure yet; returns the orbits module."""
     from orbitcast import orbits
     monkeypatch.setattr(orbits, "SNAPSHOT_FILE", tmp_path / "image" / "orbits_snapshot.json")
     monkeypatch.setattr(orbits, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(orbits, "_LAST_FAILURE", {"ts": 0.0, "error": ""})
+    monkeypatch.setattr(orbits, "_SATCHECKER_FAILURE", {"ts": 0.0, "error": ""})
     return orbits
 
 
 def _celestrak_down(orbits, monkeypatch):
-    """CelesTrak times out; returns the list of download attempts."""
+    """CelesTrak and SatChecker time out; returns the list of download attempts, by source."""
     import httpx
     attempts = []
 
-    def download():
-        attempts.append(1)
-        raise httpx.ConnectTimeout("timed out")
+    def down(source):
+        def download():
+            attempts.append(source)
+            raise httpx.ConnectTimeout("timed out")
+        return download
 
-    monkeypatch.setattr(orbits, "download_orbits", download)
+    monkeypatch.setattr(orbits, "_download_celestrak", down("celestrak"))
+    monkeypatch.setattr(orbits, "_download_satchecker", down("satchecker"))
     return attempts
 
 
@@ -315,10 +325,11 @@ def test_old_image_file_asks_celestrak_once_then_waits(orbit_files, monkeypatch)
     orbits.SNAPSHOT_FILE.write_text(json.dumps({**saved, "fetched_ts": old}))
 
     tles, provenance = orbits.load_tles()
-    assert "SENTINEL-2A" in tles and "CelesTrak unreachable (ConnectTimeout)" in provenance["warning"]
+    assert "SENTINEL-2A" in tles and provenance["warning"].startswith(
+        "CelesTrak unreachable (ConnectTimeout); SatChecker unreachable (ConnectTimeout)")
     orbits.load_tles()
-    assert len(attempts) == 1  # not asked again within RETRY_AFTER_S
-    with pytest.raises(ValueError, match="not asked again before"):  # single lookups wait too, without a request
+    assert attempts == ["celestrak", "satchecker"]  # neither asked again within RETRY_AFTER_S
+    with pytest.raises(ValueError, match="not asked again before.*SatChecker"):  # single lookups wait too
         orbits.fetch_tle_by_norad(44072)
 
 
@@ -629,7 +640,8 @@ def test_an_older_saved_copy_is_one_source_whatever_the_warning_says():
             "tle_saved_in": "image"}
     first = orbits.saved_origin({**base, "warning": "CelesTrak unreachable (ConnectTimeout)"})
     later = orbits.saved_origin({**base, "warning": "CelesTrak unreachable; not asked again before 17:04 UTC"})
-    assert first == later and first["copy"] == "saved in the image, older copy used while CelesTrak is unreachable"
+    assert first == later and first["copy"] == ("saved in the image, older copy used while the orbit sources are "
+                                                "unreachable")
 
 
 # ---------- ESA plans: the copy saved in the image, ESA, the built-in list ----------
@@ -766,3 +778,101 @@ def test_image_build_saves_the_plans_that_reach_now(monkeypatch):
     report = plans.save_plans(now)
     assert [names[name] for name in report["S1"]["files"]] == ["next", "older"] and report["S1"]["failed"]
     assert json.loads(plans.SAVED_MANIFEST.read_text())["S1"]["saved_utc"] == forecast._iso(now)
+
+
+# ---------- SatChecker: the orbit source when CelesTrak does not answer ----------
+class _FakeHttp:
+    """httpx.Client stand-in: answers by URL from `routes` ({url: content or exception}), recording each URL."""
+
+    def __init__(self, routes: dict[str, Any], asked: list[str]) -> None:
+        self.routes, self.asked = routes, asked
+
+    def __call__(self, *args, **kwargs) -> _FakeHttp:
+        return self
+
+    def __enter__(self) -> _FakeHttp:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        pass
+
+    def get(self, url: str, params: dict[str, Any] | None = None):
+        import httpx
+        self.asked.append(url)
+        answer = self.routes.get(url, httpx.ConnectTimeout("timed out"))
+        if isinstance(answer, Exception):
+            raise answer
+        content = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+        return httpx.Response(200, content=content, request=httpx.Request("GET", url))
+
+
+def _satchecker_zip(rows: list[tuple[str, str, str, str, str]]) -> bytes:
+    """SatChecker's tles-at-epoch zip: one CSV of (name, NORAD id, line1, line2, data_source)."""
+    import io
+    import zipfile
+    text = "satellite_name,satellite_id,tle_line1,tle_line2,epoch,date_collected,data_source\n" + "".join(
+        f"{name},{norad},{line1},{line2},2026-12-09 04:18:34 UTC,2026-12-09 08:32:02 UTC,{source}\n"
+        for name, norad, line1, line2, source in rows)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("tle_data.csv", text)
+    return buffer.getvalue()
+
+
+def test_satchecker_gives_all_orbits_when_celestrak_does_not_answer(orbit_files, monkeypatch):
+    orbits = orbit_files
+    kuiper = (TLE[0].replace("41335", "A1459"), TLE[1].replace("41335", "A1459"))
+    archive = _satchecker_zip([("SENTINEL 2A", "40697", *TLE, "spacetrack"),
+                               ("KUIPER-00535", "101459", *kuiper, "celestrak"),
+                               ("FENGYUN 1C DEB", "29000", *TLE, "spacetrack"),   # debris: left out
+                               ("SENTINEL 2A", "40698", *TLE, "spacetrack")])    # same name: id added
+    asked: list[str] = []
+    monkeypatch.setattr(orbits.httpx, "Client", _FakeHttp({orbits.SATCHECKER_ALL: archive}, asked))
+    tles, provenance = orbits.load_tles()
+    assert asked == [orbits.CELESTRAK_GP, orbits.SATCHECKER_ALL]
+    assert sorted(tles) == ["KUIPER-00535", "SENTINEL 2A", "SENTINEL 2A [40698]"]
+    assert orbits.norad_of(tles["KUIPER-00535"][0]) == 101459
+    assert orbits.saved_origin(provenance) == {
+        "source": "SatChecker (IAU CPS)", "url": "https://satchecker.cps.iau.org", "data_from": "CelesTrak, Space-Track",
+        "as_of_utc": provenance["tle_fetched_utc"], "copy": "downloaded by the server"}
+    assert list(orbits.load_tles()[0]) == list(tles) and len(asked) == 2  # kept in the runtime cache
+
+
+def test_satchecker_names_match_the_catalogue(orbit_files, monkeypatch):
+    orbits = orbit_files
+    monkeypatch.setattr(orbits, "load_tles", lambda: ({"SENTINEL 2A": TLE, "SENTINEL 2B": TLE}, {}))
+    sats, _ = orbits.satellites(["SENTINEL-2A", "SENTINEL-2B"])  # SatChecker's spelling, the catalogue's names
+    assert sorted(sats) == ["SENTINEL-2A", "SENTINEL-2B"]
+
+
+def test_image_build_takes_satchecker_orbits_when_celestrak_is_down(orbit_files, monkeypatch):
+    from orbitcast import snapshot
+    orbits = orbit_files
+    monkeypatch.setattr(snapshot, "SNAPSHOT_FILE", orbits.SNAPSHOT_FILE)
+    monkeypatch.setattr(snapshot, "save_plans", lambda: {})
+    rows = [(f"SAT {number}", str(10000 + number), *TLE, "spacetrack") for number in range(snapshot.MIN_SATELLITES)]
+    monkeypatch.setattr(orbits.httpx, "Client", _FakeHttp({orbits.SATCHECKER_ALL: _satchecker_zip(rows)}, []))
+    assert snapshot.main() == 0
+    tles, provenance = orbits.load_tles()
+    assert len(tles) == snapshot.MIN_SATELLITES and orbits.saved_origin(provenance)["source"] == "SatChecker (IAU CPS)"
+
+
+def test_one_satellite_from_satchecker_when_celestrak_is_down(orbit_files, monkeypatch):
+    orbits = orbit_files
+    orbits.save_orbits(orbits.SNAPSHOT_FILE, {"SENTINEL-3A": TLE}, {"tle_fetched_utc": "2026-12-09T04:20:00Z"})
+    orbits._LAST_FAILURE.update(ts=orbits.time.time(), error="ConnectTimeout")  # CelesTrak failed a minute ago
+    nearest = [{"orbital_data": [{"satellite_name": "SENTINEL 2A", "satellite_id": 40697, "data_source": "spacetrack",
+                                  "tle_line1": TLE[0], "tle_line2": TLE[1]}]}]
+    asked: list[str] = []
+    monkeypatch.setattr(orbits.httpx, "Client", _FakeHttp({
+        orbits.SATCHECKER_ONE: nearest,
+        orbits.SATCHECKER_IDS: {"count": 1, "data": [{"name": "SENTINEL-2A", "norad_id": 40697}]}}, asked))
+    name, line1, _, origin = orbits.fetch_tle_by_norad(40697)
+    assert (name, line1) == ("SENTINEL 2A", TLE[0]) and asked == [orbits.SATCHECKER_ONE]
+    assert (origin["source"], origin["data_from"], origin["copy"]) == (
+        "SatChecker (IAU CPS)", "Space-Track", "downloaded for this satellite")
+    assert orbits.fetch_tle_by_name("Sentinel-2A")[0] == "SENTINEL 2A"  # its exact name gives the NORAD id
+
+    monkeypatch.setattr(orbits.httpx, "Client", _FakeHttp({}, asked))  # SatChecker down too: both named
+    with pytest.raises(ValueError, match=r"CelesTrak unreachable.*SatChecker unreachable \(ConnectTimeout\)"):
+        orbits.fetch_tle_by_norad(43641)

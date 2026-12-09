@@ -8,7 +8,8 @@ abstract: >-
   request will image an area, whether ESA's published acquisition plan confirms the image,
   whether an optical image is likely to be cloud-free, when the product can be
   downloaded, and which areas will be imaged in a time window. It uses open
-  data only: CelesTrak orbital elements propagated with SGP4, ESA Sentinel-1
+  data only: CelesTrak orbital elements (SatChecker's, from the IAU CPS, when
+  CelesTrak does not answer) propagated with SGP4, ESA Sentinel-1
   and Sentinel-2 acquisition-plan KML files, the Open-Meteo cloud-cover
   forecast, and satellite names and instruments from the CEOS MIM database.
   No credentials are required.
