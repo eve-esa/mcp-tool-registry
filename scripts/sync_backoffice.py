@@ -1,27 +1,25 @@
 #!/usr/bin/env python3
 """
-Tell the back offices (dev, and staging once enabled) about servers deployed to AgentCore.
+Tell the back offices (dev, staging, and production) about servers deployed to AgentCore.
 
 For each server and environment, looks up the server's AgentCore runtime ARN
 and calls ``POST /mcp-servers/sync`` on that environment's back office. The
-back office creates a row for a server it does not have (enabled, unless
-that back office is set to create them disabled), and otherwise refreshes
+back office creates a row for a server it does not have, and otherwise refreshes
 the row's CITATION.cff and environment.yaml, read at the commit this workflow
-run is for.
+run is for. Dev and staging create that row enabled. Production creates it
+disabled; this script does not choose the flag, and a later sync never changes it.
 
 No back office secret is stored here. Each call carries a GitHub Actions OIDC
 token minted for that environment's audience; the back office accepts it only
 from this repository's main branch, and only on the sync route. The job needs
 ``permissions: id-token: write``.
 
-Production is not synced: an operator adds servers there.
-
 Usage (inside GitHub Actions):
     python scripts/sync_backoffice.py --server effis
     python scripts/sync_backoffice.py --server eve_retrieval --env dev
     python scripts/sync_backoffice.py --all
 
-Optional: BACKOFFICE_URL_<DEV|STAGING> overrides the back office address.
+Optional: BACKOFFICE_URL_<DEV|STAGING|PROD> overrides the back office address.
 
 Exits 1 when a call fails or a server's CITATION.cff or environment.yaml could
 not be stored. A server with no runtime yet is a warning, not a failure.
@@ -38,15 +36,20 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
-ENVIRONMENTS = ("dev", "staging")
+ENVIRONMENTS = ("dev", "staging", "prod")
 DEFAULT_URLS = {
     "dev": "https://backoffice.dev.eve-chat.chat",
     "staging": "https://backoffice.staging.eve-chat.chat",
+    "prod": "https://backoffice.eve-chat.chat",
 }
-# The back office checks the token's audience, so a dev token is refused by staging.
+# The back office checks the token's audience, so a dev token is refused by
+# staging and by production. Production's BACKOFFICE_ENVIRONMENT is the word
+# "production", so its audience is eve-backoffice-production. The key here
+# stays "prod": eve_retrieval's runtime is eve_retrieval_prod.
 AUDIENCES = {
     "dev": "eve-backoffice-dev",
     "staging": "eve-backoffice-staging",
+    "prod": "eve-backoffice-production",
 }
 # Servers deployed as one runtime per environment, named <server>_<env>.
 PER_ENVIRONMENT_RUNTIME = frozenset({"eve_retrieval"})
@@ -195,7 +198,12 @@ def main() -> int:
     parser.add_argument("--server", action="append", default=[], help="server folder; repeatable")
     parser.add_argument("--servers-json", help='JSON list, e.g. \'["effis", "cdse"]\'')
     parser.add_argument("--all", action="store_true", help="every folder under servers/")
-    parser.add_argument("--env", action="append", choices=ENVIRONMENTS, help="default: dev and staging")
+    parser.add_argument(
+        "--env",
+        action="append",
+        choices=ENVIRONMENTS,
+        help="default: dev, staging, and prod",
+    )
     parser.add_argument("--region", default="eu-west-1")
     args = parser.parse_args()
 
