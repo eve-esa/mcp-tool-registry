@@ -76,7 +76,8 @@ INSTRUCTIONS = (
 
 
 def _warm_up() -> None:
-    """Download the orbit data and ESA's plans, so the first tool call does not wait for them."""
+    """Read the orbits and ESA's plans (the copies saved in the image, else downloaded), so the first tool call
+    does not wait for them."""
     for step in (catalog.refresh_catalog, orbits.load_tles, forecast.sync_plans):
         try:
             step()
@@ -116,13 +117,14 @@ class SatelliteSpec(BaseModel):
 
 def _run(fn, *args, satellites: list[str | SatelliteSpec] | None = None, **kwargs) -> str:
     """
-    Refresh the satellite catalogue, run the tool and return its result (or the error) as JSON.
+    Build the satellite catalogue if needed (catalog.ensure_catalog), run the tool and return its result (or the
+    error) as JSON.
 
     Satellites defined as objects in `satellites` exist only while this call runs; all the names are passed to
     `fn` as satellite_names.
     """
     try:
-        catalog.refresh_catalog()
+        catalog.ensure_catalog()
         entries = [entry if isinstance(entry, str) else entry.model_dump() for entry in satellites or []]
         with catalog.call_satellites(entries) as satellite_names:
             if satellite_names is not None:

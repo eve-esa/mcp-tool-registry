@@ -145,10 +145,13 @@ async def main():
         err = await call("predict_passes", aoi=VALENCIA, days=1, satellites=["SENTINEL-3A-TEST"])
         check("call satellite name alone -> not kept from the earlier call", "error" in err, err)
 
-        # The orbit's source is reported; an unknown NORAD id is not called "unreachable"
+        # The orbit's source is reported, also under sources; an unknown NORAD id is not called "unreachable"
         check("call satellite orbit source reported",
               any("NORAD 41335:" in n.get("orbit", "") and "warning" not in n
                   for n in fc3.get("defined_satellites", [])), fc3.get("defined_satellites"))
+        check("call satellite orbit listed under sources",
+              any(entry.get("gave", "").startswith("orbits") and "SENTINEL-3A-TEST" in entry.get("satellites", [])
+                  for entry in fc3.get("sources", [])), fc3.get("sources"))
         ghost = await call("predict_passes", aoi=VALENCIA, days=1,
                            satellites=[{"name": "GHOST", "norad_id": 99999, "swath_km": 30}])
         check("unknown NORAD id -> no orbit data", "no current orbit data" in ghost.get("error", ""),

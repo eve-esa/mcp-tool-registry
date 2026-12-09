@@ -11,9 +11,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=runtime eve_mcp_runtime /app/eve_mcp_runtime
 
-# Orbits of every active satellite from CelesTrak, read before any online request (orbitcast/snapshot.py).
-# deploy.yaml rebuilds the image daily, so they are normally under a day old. If CelesTrak cannot be
-# reached, the build fails and the previous image keeps running.
+# Orbits of every active satellite from CelesTrak and ESA's Sentinel-1/2 plans, read before any online
+# request (orbitcast/snapshot.py). deploy.yaml rebuilds the image daily, so they are normally under a day
+# old. If CelesTrak cannot be reached, the build fails and the previous image keeps running; if ESA cannot,
+# the build goes on and the server downloads the plans itself.
 RUN python -m orbitcast.snapshot
 
 EXPOSE 8000

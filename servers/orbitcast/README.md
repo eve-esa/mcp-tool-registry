@@ -23,7 +23,9 @@ whether an optical image is likely to be cloud-free, and when the product can be
 
 Every result lists under `sources` the sources that call used, one entry each with its link. Orbits are listed by where each satellite's orbit came
 from, so one call can show several: the CelesTrak copy saved in the image (with its date), a CelesTrak download for
-one satellite, or the TLE lines the user gave (with their epoch). For example:
+one satellite, or the TLE lines the user gave (with their epoch). ESA's plans are listed the same way, by the copy
+of ESA's plan list they came from (saved in the image or downloaded by the server, with its date), with how far
+each satellite's plan reaches. For example:
 
 ```json
 "sources": [
@@ -143,7 +145,7 @@ Shortened response (illustrative values):
      "copy": "saved in the image", "gave": "orbits (TLE), propagated with SGP4",
      "satellites": ["LANDSAT 8", "LANDSAT 9", "SENTINEL-1C", "SENTINEL-1D", "SENTINEL-2B", "SENTINEL-2C"]},
     {"source": "ESA, Copernicus Sentinel Online", "url": "https://sentinels.copernicus.eu",
-     "gave": "Sentinel-1/2 acquisition plans",
+     "gave": "Sentinel-1/2 acquisition plans", "copy": "saved in the image", "as_of_utc": "2026-11-21T04:20:31Z",
      "plan_until_utc": {"SENTINEL-1C": "2026-12-04T20:13:00Z", "SENTINEL-2B": "2026-11-30T15:00:00Z"}},
     {"source": "Open-Meteo", "url": "https://open-meteo.com", "licence": "CC BY 4.0",
      "gave": "cloud forecast at the pass times"}
@@ -189,7 +191,7 @@ Without `--transport stdio`, the server serves streamable HTTP on `http://localh
 | `ORBITCAST_OUTPUT` | `<temp dir>/orbitcast_outputs` | Folder for the GeoJSON and PNG files; keep it outside the server folder |
 | `ORBITCAST_LATENCY_H` | 24 h per mission | Download delay, e.g. `S1=12,S2=24,LANDSAT=24` |
 | `ORBITCAST_SATELLITES` | all | Restrict the catalogue, e.g. `SENTINEL-1C,SENTINEL-2B` |
-| `ORBITCAST_WARMUP` | `1` | `0` turns off the start-up download of orbit data and ESA plans |
+| `ORBITCAST_WARMUP` | `1` | `0` turns off the start-up reading (or download) of orbit data and ESA plans |
 
 The cache falls back to the system temp dir if the default is not writable.
 
@@ -200,8 +202,17 @@ The cache falls back to the system temp dir if the default is not writable.
 - Cloud forecasts are only reliable a few days ahead (Open-Meteo goes up to 16 days).
 - Swaths are modelled per sensor (S1 IW 343–617 km right of track, S2 ±145 km, Landsat ±92.5 km). Real footprints
   can differ by a few km.
-- Needs outbound HTTPS to `celestrak.org`, `sentinels.copernicus.eu` and `api.open-meteo.com`. At start-up the
-  server downloads the plans in the background (~1 min), so the first call usually finds them cached.
+- Needs outbound HTTPS to `api.open-meteo.com` for clouds, which stay live. `celestrak.org` and
+  `sentinels.copernicus.eu` are needed at image build; at runtime only as described below.
+- ESA's Sentinel-1/2 plans are saved in the image at build too (`plans.save_plans`, into
+  `orbitcast/data/esa_plans/`, not committed): the plan lists and, per satellite, the newest plan files back to the
+  one in force, already parsed (about 15 MB). ESA issues a Sentinel-1 plan every 1–4 days and a Sentinel-2 plan
+  every 14 days, each reaching about 3 weeks ahead, so the daily image holds the newest plans and calls need no
+  download. The server uses that copy as long as its plans reach the current time, whatever its age; past that
+  (the builds have been failing for about two weeks) it downloads ESA's plan list, keeps it 6 h, and after a failed
+  request waits 15 minutes before asking again. If ESA is down at build time, the build goes on and the server
+  downloads the plans itself. The satellite catalogue (which Sentinel units have a current plan) is worked out from
+  that plan list at the first call and again every 6 h, without a download while the image copy is in use.
 - Orbit data comes from CelesTrak only. The image build saves the orbits of every active satellite
   (`orbitcast/snapshot.py`, into `orbitcast/data/`, not committed) and `deploy.yaml` rebuilds the image daily, so
   they are normally under a day old and calls need no download. If CelesTrak is down at build time, the build fails

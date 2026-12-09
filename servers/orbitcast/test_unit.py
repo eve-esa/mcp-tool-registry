@@ -17,6 +17,9 @@ No network: no CelesTrak, ESA or Open-Meteo call. The live end-to-end checks are
                  not again for 15 min; with nothing saved, TLE lines given in the call still work and the
                  catalogue is still listed; old orbits are flagged, then not used; the image build fails
                  without CelesTrak; satellites sharing a name are both kept
+    ESA plans    the plan list saved in the image is read without asking ESA while its plans reach the current
+                 time; past that ESA is asked once, then not again for 15 min; the catalogue is built once and
+                 swapped in one step; the image build saves the current plan files and goes on without ESA
     Output       compact sources, safe and unique file names, the PNG preview
 """
 
@@ -48,11 +51,18 @@ SPEC = {"name": "SAT-TEST", "tle_line1": TLE[0], "tle_line2": TLE[1], "swath_km"
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch, tmp_path):
-    """No saved orbits, and CelesTrak marked as just failed, so no test reaches it."""
-    from orbitcast import orbits
+    """No saved orbits or plans, and CelesTrak and ESA marked as just failed, so no test reaches them."""
+    from orbitcast import orbits, plans
     monkeypatch.setattr(orbits, "SNAPSHOT_FILE", tmp_path / "no_image_file.json")
     monkeypatch.setattr(orbits, "CACHE", tmp_path / "no_cache")
     monkeypatch.setattr(orbits, "_LAST_FAILURE", {"ts": orbits.time.time(), "error": "offline (unit tests)"})
+    monkeypatch.setattr(plans, "SAVED_PLAN_DIR", tmp_path / "plans_image")
+    monkeypatch.setattr(plans, "SAVED_MANIFEST", tmp_path / "plans_image" / "saved.json")
+    monkeypatch.setattr(plans, "PLAN_DIR", tmp_path / "plans_cache")
+    (tmp_path / "plans_cache").mkdir()
+    monkeypatch.setattr(plans, "_index_failed_at", dict.fromkeys(plans.PLAN_INDEX, plans.time.time()))
+    monkeypatch.setattr(catalog.ACTIVE, "_base", dict(catalog.ACTIVE._base))  # restored after each test
+    monkeypatch.setattr(catalog, "_catalog_expires", 0.0)
 
 
 
@@ -354,6 +364,9 @@ def test_image_build_fails_without_celestrak_and_saves_a_full_download(orbit_fil
     assert snapshot.main() == 1 and not orbits.SNAPSHOT_FILE.exists()  # too few satellites: a broken answer
     full = {f"SAT {number}": TLE for number in range(snapshot.MIN_SATELLITES)} | {"SENTINEL-2A": TLE}
     monkeypatch.setattr(snapshot, "download_orbits", lambda: (full, {"tle_fetched_utc": "t"}))
+    # ESA's S1 list cannot be downloaded: reported, and the build goes on
+    monkeypatch.setattr(snapshot, "save_plans", lambda: {"S1": {"error": "ConnectTimeout: timed out"},
+                                                         "S2": {"saved_utc": "t", "files": ["f"], "failed": []}})
     assert snapshot.main() == 0 and len(orbits.load_tles()[0]) == len(full)
 
 
@@ -559,6 +572,13 @@ def test_find_lists_saved_satellites_ceos_does_not_know(ceos_and_saved, monkeypa
     assert match == {"name": "STARLINK-1234", "norad_id": 45000, "orbit": "saved", "instruments": "none known"}
     assert ceos_and_saved.find("45000")["matches"][0]["name"] == "STARLINK-1234"
 
+    # a six-digit NORAD id (Alpha-5 'A1287' in the TLE lines), by id and by name
+    flock = (TLE[0].replace("41335", "A1287"), TLE[1].replace("41335", "A1287"))
+    monkeypatch.setattr(orbits, "load_tles", lambda: ({"FLOCK 4Y-1": flock, "RCM 1": RCM_TLE}, {}))
+    for query in ("101287", "FLOCK"):
+        assert ceos_and_saved.find(query)["matches"] == [
+            {"name": "FLOCK 4Y-1", "norad_id": 101287, "orbit": "saved", "instruments": "none known"}]
+
 
 def test_payloads_sharing_a_norad_id_are_told_apart_by_name(ceos_and_saved):
     ceos = ceos_and_saved
@@ -610,3 +630,139 @@ def test_an_older_saved_copy_is_one_source_whatever_the_warning_says():
     first = orbits.saved_origin({**base, "warning": "CelesTrak unreachable (ConnectTimeout)"})
     later = orbits.saved_origin({**base, "warning": "CelesTrak unreachable; not asked again before 17:04 UTC"})
     assert first == later and first["copy"] == "saved in the image, older copy used while CelesTrak is unreachable"
+
+
+# ---------- ESA plans: the copy saved in the image, ESA, the built-in list ----------
+def _plan_page(*windows: tuple[str, dt.datetime, dt.datetime]) -> str:
+    """ESA plan list page linking one Sentinel-1 plan file per (unit, start, stop)."""
+    stamp = "%Y%m%dt%H%M%S"
+    return "".join(f'<a href="/documents/d/sentinel/s1{unit}_mp_user_{start:{stamp}}_{stop:{stamp}}">plan</a>'
+                   for unit, start, stop in windows)
+
+
+def _save_plan_list(page: str, saved_utc: str) -> None:
+    """Put an S1 plan list in the image folder, as save_plans does."""
+    from orbitcast import plans
+    plans.SAVED_PLAN_DIR.mkdir(parents=True, exist_ok=True)
+    (plans.SAVED_PLAN_DIR / "index_S1.html").write_text(page)
+    plans.SAVED_MANIFEST.write_text(json.dumps({"S1": {"saved_utc": saved_utc}}))
+
+
+def _esa(monkeypatch, page: str | None) -> list[int]:
+    """ESA answers with `page`, or times out when it is None; returns the list of requests."""
+    from orbitcast import plans
+    requests = []
+
+    class Response:
+        text = page
+
+        def raise_for_status(self) -> None:
+            pass
+
+    def get(*args, **kwargs):
+        requests.append(1)
+        if page is None:
+            raise plans.httpx.ConnectTimeout("timed out")
+        return Response()
+
+    monkeypatch.setattr(plans.httpx, "get", get)
+    monkeypatch.setattr(plans, "_index_failed_at", {})
+    return requests
+
+
+def test_saved_plan_list_is_read_without_asking_esa(monkeypatch):
+    from orbitcast import plans
+    now = dt.datetime.now(UTC).replace(microsecond=0)
+    requests = _esa(monkeypatch, None)
+    _save_plan_list(_plan_page(("c", now - dt.timedelta(days=2), now + dt.timedelta(days=18))), "2026-12-09T04:20:00Z")
+    files, info = plans.plan_index("S1")
+    assert [plan_file["satellite"] for plan_file in files] == ["SENTINEL-1C"] and not requests
+    assert (info["copy"], info["as_of_utc"]) == ("saved in the image", "2026-12-09T04:20:00Z")
+
+
+def test_saved_plan_list_past_its_plans_asks_esa_once_then_waits(monkeypatch):
+    from orbitcast import plans
+    now = dt.datetime.now(UTC).replace(microsecond=0)
+    old_page = _plan_page(("c", now - dt.timedelta(days=20), now - dt.timedelta(hours=1)))
+    _save_plan_list(old_page, forecast._iso(now - dt.timedelta(days=19)))  # the builds failed for 19 days
+    requests = _esa(monkeypatch, None)
+    files, info = plans.plan_index("S1")
+    assert len(files) == 1 and info["copy"] == "saved in the image, older copy used while ESA is unreachable"
+    plans.plan_index("S1")
+    assert len(requests) == 1  # not asked again within INDEX_RETRY_S
+
+    new_page = _plan_page(("c", now - dt.timedelta(days=1), now + dt.timedelta(days=20)))
+    requests = _esa(monkeypatch, new_page)  # ESA is back, 15 min later
+    files, info = plans.plan_index("S1")
+    assert len(requests) == 1 and info["copy"] == "downloaded by the server"
+    assert files[0]["stop"] == now + dt.timedelta(days=20)
+
+
+def test_catalogue_is_built_once_and_swapped_in_one_step(monkeypatch):
+    from orbitcast import plans
+    now = dt.datetime.now(UTC)
+    reads = []
+
+    def plan_index(mission):
+        reads.append(mission)
+        return ([{"satellite": f"SENTINEL-{mission[1]}X", "stop": now + dt.timedelta(days=5)}],
+                {"index_status": "saved in the image"})
+
+    monkeypatch.setattr(plans, "plan_index", plan_index)
+    before = catalog.ACTIVE._base
+    catalog.ensure_catalog()
+    catalog.ensure_catalog()
+    assert reads == ["S1", "S2"]  # built once
+    assert {"SENTINEL-1X", "SENTINEL-2X", "LANDSAT 9"} <= set(catalog.ACTIVE) and before  # old dict left whole
+
+    def unreachable(mission):
+        raise RuntimeError("ESA S1 plan index unreachable")
+
+    monkeypatch.setattr(plans, "plan_index", unreachable)
+    catalog.refresh_catalog()
+    assert set(catalog.ESA_FALLBACK) <= set(catalog.ACTIVE)
+    assert catalog._catalog_expires - plans.time.time() <= catalog.CATALOG_FALLBACK_AGE_S  # tried again soon
+
+
+def test_esa_sources_name_the_copy_of_the_plans():
+    image = {"copy": "saved in the image", "as_of_utc": "2026-12-09T04:20:00Z"}
+    downloaded = {"copy": "downloaded by the server", "as_of_utc": "2026-12-09T10:00:00Z"}
+    used = forecast.sources({"S1_plan": {"plan_horizon_utc": {"SENTINEL-1C": "2026-12-26T20:13:00Z"},
+                                         "plan_copy": image},
+                             "S2_plan": {"plan_horizon_utc": {"SENTINEL-2A": "2026-12-14T18:00:00Z"},
+                                         "plan_copy": downloaded}})
+    assert [(entry["copy"], entry["as_of_utc"], list(entry["plan_until_utc"])) for entry in used] == [
+        ("saved in the image", "2026-12-09T04:20:00Z", ["SENTINEL-1C"]),
+        ("downloaded by the server", "2026-12-09T10:00:00Z", ["SENTINEL-2A"])]
+    # observed_areas gives all horizons together and the copy per mission
+    used = forecast.sources({"plan_horizon_utc": {"SENTINEL-1C": "2026-12-26T20:13:00Z",
+                                                  "SENTINEL-2A": "2026-12-14T18:00:00Z"},
+                             "plan_copies": {"S1": image, "S2": image}})
+    assert len(used) == 1 and used[0]["copy"] == "saved in the image" and len(used[0]["plan_until_utc"]) == 2
+
+
+def test_image_build_saves_the_plans_that_reach_now(monkeypatch):
+    from orbitcast import plans
+    now = dt.datetime.now(UTC).replace(microsecond=0)
+    day = dt.timedelta(days=1)
+    windows = {"older": ("c", now - 10 * day, now + 10 * day), "current": ("c", now - 2 * day, now + 18 * day),
+               "next": ("c", now + day, now + 21 * day), "ended": ("d", now - 21 * day, now - day)}
+    _esa(monkeypatch, _plan_page(*windows.values()))
+    names = {f"s1{unit}_mp_user_{start:%Y%m%dt%H%M%S}_{stop:%Y%m%dt%H%M%S}": key
+             for key, (unit, start, stop) in windows.items()}
+    failing: set[str] = set()
+
+    def download(plan_file, directory):
+        if names[plan_file["file"]] in failing:
+            raise RuntimeError("404 Not Found")
+        (directory / f"{plan_file['file'].lower()}.kml").write_text("<kml/>")
+
+    monkeypatch.setattr(plans, "download_plan", download)
+    monkeypatch.setattr(plans, "plan_placemarks", lambda plan_file, kml_path: [])
+    report = plans.save_plans(now)
+    assert [names[name] for name in report["S1"]["files"]] == ["next", "current"]  # newest back to now
+
+    failing.add("current")  # its download fails: the older one covers now instead
+    report = plans.save_plans(now)
+    assert [names[name] for name in report["S1"]["files"]] == ["next", "older"] and report["S1"]["failed"]
+    assert json.loads(plans.SAVED_MANIFEST.read_text())["S1"]["saved_utc"] == forecast._iso(now)

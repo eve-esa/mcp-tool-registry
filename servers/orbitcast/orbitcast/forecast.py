@@ -7,7 +7,8 @@ Logic behind the forecast tools: combines orbits, ESA plans and clouds into the 
                       it is dropped (no image will exist); beyond the horizon it stays 'geometric'
     passes / acquisition_plan / revisits / catalogue
                       backends of predict_passes, get_acquisition_plan, next_revisit_after, list_eo_satellites
-    sync_plans        downloads ESA's plans ahead of time (server start-up warm-up; not a tool)
+    sync_plans        reads ESA's current plans ahead of time, the image copy or else a download (server start-up
+                      warm-up; not a tool)
     sources           the compact data-source summary tools return instead of the full provenance
     window            start/end/days -> UTC window; past dates are rejected
 
@@ -29,7 +30,6 @@ from .catalog import (
     available_utc,
     call_ceos,
     call_tles,
-    refresh_catalog,
     select_satellites,
     source_of,
 )
@@ -96,11 +96,19 @@ def sources(provenance: dict[str, Any]) -> list[dict[str, Any]]:
     from_ceos = sorted(call_ceos() & set(provenance.get("orbit_sources", {})))
     if from_ceos:
         used.append({**ceos.SOURCE, "gave": "swath and sensor type", "satellites": from_ceos})
-    horizons = {**provenance.get("plan_horizon_utc", {}),
-                **{sat: horizon for mission in ("S1", "S2")
-                   for sat, horizon in provenance.get(f"{mission}_plan", {}).get("plan_horizon_utc", {}).items()}}
-    if horizons:
-        used.append({**ESA_PLANS, "plan_until_utc": horizons})
+    # ESA's plans: one entry per copy of the plan lists (saved in the image or downloaded, with its date).
+    plan_parts = [(provenance[f"{mission}_plan"].get("plan_horizon_utc", {}),
+                   provenance[f"{mission}_plan"].get("plan_copy", {}))
+                  for mission in ("S1", "S2") if f"{mission}_plan" in provenance]
+    plan_parts += [({sat: horizon}, provenance.get("plan_copies", {}).get(ACTIVE.get(sat), {}))
+                   for sat, horizon in provenance.get("plan_horizon_utc", {}).items()]
+    plan_entries: dict[str, dict[str, Any]] = {}
+    for horizons, plan_copy in plan_parts:
+        if horizons:
+            entry = plan_entries.setdefault(json.dumps(plan_copy, sort_keys=True),
+                                            {**ESA_PLANS, **plan_copy, "plan_until_utc": {}})
+            entry["plan_until_utc"].update(horizons)
+    used += list(plan_entries.values())
     if provenance.get("cloud_source"):
         used.append(OPEN_METEO)
     return used
@@ -258,7 +266,9 @@ def catalogue() -> dict[str, Any]:
         rows.append(row)
     result = describe_sources({"satellites": rows, "catalogue": CATALOG_INFO}, prov)
     if any(row["source"] == "ESA acquisition plans" for row in rows):
-        result["sources"].append({**ESA_PLANS, "gave": "the Sentinel-1/2 units ESA plans for"})
+        copies = {json.dumps(plan_copy, sort_keys=True) for plan_copy in CATALOG_INFO.get("esa_copies", {}).values()}
+        result["sources"] += [{**ESA_PLANS, "gave": "the Sentinel-1/2 units ESA plans for", **json.loads(plan_copy)}
+                              for plan_copy in sorted(copies or {"{}"})]
     return result
 
 
@@ -347,7 +357,6 @@ def sync_plans(missions: list[str] | None = None, days_ahead: float = 10,
                 entry["files"].append({"file": f["file"], "status": "failed", "error": err})
         report[m] = {**prov, "satellites": {k: {"plan_horizon_utc": _iso(v["horizon"]) if v["horizon"] else None,
                                                 "files": v["files"]} for k, v in sats.items()}}
-    refresh_catalog()
     return {"missions": report, "catalogue": CATALOG_INFO}
 
 

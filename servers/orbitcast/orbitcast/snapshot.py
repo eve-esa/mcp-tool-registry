@@ -1,18 +1,23 @@
 """
-Save the orbits of every active satellite in the image, at build time: python -m orbitcast.snapshot
+Save the data the server reads first in the image, at build time: python -m orbitcast.snapshot
 
-The server reads this file before asking CelesTrak (orbits.load_tles), so tool calls need no download and still
-work when CelesTrak is down. deploy.yaml rebuilds the image daily, so the file is normally under a day old.
+    orbits     every active satellite's orbit from CelesTrak (orbits.load_tles reads it before asking CelesTrak)
+    ESA plans  Sentinel-1/2 plan lists and current plan files (plans.save_plans; plans.plan_index reads them
+               while they still reach the current time)
+
+deploy.yaml rebuilds the image daily, so both are normally under a day old and tool calls need no download.
 
 Exits with an error, failing the build, if CelesTrak cannot be reached or returns too few satellites: the
 previous image then keeps running with its own copy. Catalogue satellites missing from the download are reported
-but do not fail the build.
+but do not fail the build. ESA failures do not fail the build either: without a saved plan list the server
+downloads it at runtime, and uses the built-in Sentinel list if that fails too.
 """
 
 import sys
 
 from .catalog import ESA_FALLBACK, OTHER_BUILTIN, name_key
 from .orbits import SNAPSHOT_FILE, download_orbits, save_orbits
+from .plans import SAVED_PLAN_DIR, save_plans
 
 MIN_SATELLITES = 1000  # CelesTrak lists over ten thousand active satellites; far fewer means a broken answer
 
@@ -35,6 +40,14 @@ def main() -> int:
         print(f"WARNING: no orbit for catalogue satellites {missing}; they cannot be forecast from this image.")
     save_orbits(SNAPSHOT_FILE, tles, provenance)
     print(f"Saved the orbits of {len(tles)} satellites to {SNAPSHOT_FILE} ({provenance['tle_fetched_utc']}).")
+
+    for mission, info in save_plans().items():
+        if "error" in info:
+            print(f"WARNING: ESA {mission} plan list not saved ({info['error']}); the server will download it.")
+            continue
+        print(f"Saved ESA {mission} plan list and {len(info['files'])} plan files to {SAVED_PLAN_DIR}.")
+        for failure in info["failed"]:
+            print(f"WARNING: plan file not saved, {failure}")
     return 0
 
 

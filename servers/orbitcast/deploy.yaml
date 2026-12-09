@@ -1,4 +1,5 @@
 # Rebuild and redeploy OrbitCast every day (04:17 UTC): its Dockerfile saves the
-# orbits of every active satellite from CelesTrak, which the forecasts read first.
+# orbits of every active satellite from CelesTrak and ESA's Sentinel-1/2 plans,
+# which the forecasts read first. ESA issues a Sentinel-1 plan every 1-4 days.
 # Allowed: rebuild: daily | weekly. See CONTRIBUTING.md, "Data downloaded at build time".
 rebuild: daily

@@ -8,8 +8,11 @@ A tool call can also define satellites that are not in the catalogue (the `satel
 that call only: they are kept in a context variable layered over ACTIVE, SENSORS and LATENCY_H, so they are never
 saved and never seen by another call.
 
-    refresh_catalog     rebuild ACTIVE: Sentinels with a plan ending less than 14 days ago (built-in list if ESA is
-                        down), plus Landsat, filtered by ORBITCAST_SATELLITES
+    refresh_catalog     rebuild ACTIVE: Sentinels with a plan ending less than 14 days ago (built-in list if ESA's
+                        plan list is unavailable), plus Landsat, filtered by ORBITCAST_SATELLITES. The plan lists
+                        are normally the copy saved in the image (plans.py), so this needs no download
+    ensure_catalog      build the catalogue at the first call and again once it is 6 h old (15 min when it fell
+                        back to the built-in list); every tool call goes through it
     mission_satellites  check mission codes ('S1', 'S2', ...) and return the satellite names of those missions
     source_of           where a satellite comes from (ESA plans, built-in or fallback), for list_eo_satellites
     select_satellites   (missions, satellite names) for a tool call: the given satellites, else the missions'
@@ -22,6 +25,8 @@ import contextlib
 import datetime as dt
 import os
 import re
+import threading
+import time
 from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -67,6 +72,10 @@ class _Layered(MutableMapping):
 
     def clear(self) -> None:
         self._base.clear()
+
+    def replace_all(self, new: dict[str, Any]) -> None:
+        """Swap the shared dict for `new` in one step, so a call running meanwhile sees the old or the new one."""
+        self._base = dict(new)
 
     def __repr__(self) -> str:
         return repr(dict(self))
@@ -116,10 +125,14 @@ OTHER_BUILTIN: dict[str, str] = {"LANDSAT 8": "LANDSAT", "LANDSAT 9": "LANDSAT"}
 DEFINITION_FIELDS = ("norad_id", "tle_line1", "tle_line2", "swath_km", "near_km", "far_km", "instrument")
 RESERVED_MISSIONS: set[str] = {"S1", "S2", "LANDSAT"}  # a satellite defined in a call cannot use these
 
-# Satellite name -> mission. Mutated in place by refresh_catalog(), so every function sees the current catalogue.
+# Satellite name -> mission. refresh_catalog() swaps in the new catalogue, so every function sees the current one.
 ACTIVE: MutableMapping[str, str] = _Layered("ACTIVE", {**ESA_FALLBACK, **OTHER_BUILTIN})
 CATALOG_INFO: dict[str, Any] = {"esa_source": "built-in fallback (not refreshed yet)",
                                 "esa_satellites": sorted(ESA_FALLBACK)}
+CATALOG_MAX_AGE_S = 6 * 3600       # the catalogue is rebuilt once it is this old
+CATALOG_FALLBACK_AGE_S = 15 * 60   # ... or this old, when ESA's plan list was unavailable
+_catalog_expires = 0.0             # time.time() after which ensure_catalog rebuilds it
+_catalog_lock = threading.Lock()
 
 
 # ---------- Rebuild catalogue with updated one ----------
@@ -139,6 +152,7 @@ def refresh_catalog(max_age_days: float = 14) -> dict[str, str]:
     now = dt.datetime.now(UTC)
     esa_satellites: dict[str, str] = {}  # satellite name -> mission
     esa_status: dict[str, str] = {}  # mission -> where its satellite list came from
+    esa_copies: dict[str, dict[str, str]] = {}  # mission -> copy of ESA's plan list read (image or download, date)
     for mission in ("S1", "S2"):
         try:  # Get the list of plan files from ESA's webpage
             plan_files, index_info = plan_index(mission)
@@ -146,6 +160,8 @@ def refresh_catalog(max_age_days: float = 14) -> dict[str, str]:
                                  if plan["stop"] >= now - dt.timedelta(days=max_age_days)}
             esa_satellites.update(dict.fromkeys(recent_satellites, mission))
             esa_status[mission] = f"ESA plans ({index_info['index_status']})"
+            if "copy" in index_info:
+                esa_copies[mission] = {"copy": index_info["copy"], "as_of_utc": index_info["as_of_utc"]}
 
         except Exception as ex:  # Fallback when the download fails
             esa_satellites.update({sat_name: fallback_mission for sat_name, fallback_mission in ESA_FALLBACK.items()
@@ -161,10 +177,27 @@ def refresh_catalog(max_age_days: float = 14) -> dict[str, str]:
         new_catalogue = {sat_name: sat_mission for sat_name, sat_mission in new_catalogue.items()
                          if sat_name in allowed_names}
 
-    ACTIVE.clear()
-    ACTIVE.update(new_catalogue)
-    CATALOG_INFO.update(esa_source=esa_status, esa_satellites=sorted(esa_satellites), refreshed_utc=_iso(now))
+    global _catalog_expires
+    ACTIVE.replace_all(new_catalogue)
+    CATALOG_INFO.update(esa_source=esa_status, esa_copies=esa_copies, esa_satellites=sorted(esa_satellites),
+                        refreshed_utc=_iso(now))
+    fell_back = any(status.startswith("built-in fallback") for status in esa_status.values())
+    _catalog_expires = time.time() + (CATALOG_FALLBACK_AGE_S if fell_back else CATALOG_MAX_AGE_S)
     return dict(ACTIVE)
+
+
+def ensure_catalog() -> None:
+    """
+    Build the catalogue if it was never built or has expired (6 h; 15 min after falling back to the built-in
+    list). While another call is rebuilding it, the current one is used.
+    """
+    if time.time() < _catalog_expires or not _catalog_lock.acquire(blocking=False):
+        return
+    try:
+        if time.time() >= _catalog_expires:
+            refresh_catalog()
+    finally:
+        _catalog_lock.release()
 
 
 # ---------- Using the catalogue ----------

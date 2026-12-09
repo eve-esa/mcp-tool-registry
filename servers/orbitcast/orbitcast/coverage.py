@@ -49,7 +49,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
     _, selected_satellites = select_satellites(missions, satellite_names)
 
     # Each footprint is a (geometry, properties) pair.
-    footprints, warnings, plan_horizons, plan_files = [], [], {}, []
+    footprints, warnings, plan_horizons, plan_files, plan_copies = [], [], {}, [], {}
 
     # --- 1. ESA plan footprints (Sentinel-1/2): the real data takes, all modes, up to each plan horizon ---
     for mission in ("S1", "S2"):
@@ -58,6 +58,7 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         try:
             data_takes, plan_info = planned_takes(mission, region_geom, window_start, window_end)
             plan_horizons.update(plan_info["plan_horizon_utc"])
+            plan_copies[mission] = plan_info["plan_copy"]
             plan_files += [plan_file["file"] for plan_file in plan_info["plan_files"]]
             warnings += plan_info.get("warnings", [])
             for take in data_takes:
@@ -134,7 +135,8 @@ def observed_areas(region: str = "", start: str = "", days: float = 1.0, mission
         sat_summary[props["confidence"]] += 1
         sat_summary["last_utc"] = props["start_utc"]  # footprints are sorted, so the last one wins
     predicted = sorted({props["satellite"] for _, props in footprints if props["confidence"] == "geometric"})
-    used = {**(satellites(predicted)[1] if predicted else {}), "plan_horizon_utc": plan_horizons}
+    used = {**(satellites(predicted)[1] if predicted else {}), "plan_horizon_utc": plan_horizons,
+            "plan_copies": plan_copies}
     result = describe_sources({"window": [_iso(window_start), _iso(window_end)], "files": files,
                                "footprints": len(footprints), "by_satellite": by_satellite,
                                "plan_horizon_utc": plan_horizons, "warnings": warnings}, used)
