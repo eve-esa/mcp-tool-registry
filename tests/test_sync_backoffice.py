@@ -54,6 +54,27 @@ class Backoffice:
 def test_runtime_names():
     assert runtime_name("effis", "dev") == "effis"
     assert runtime_name("eve_retrieval", "staging") == "eve_retrieval_staging"
+    assert runtime_name("eve_retrieval", "prod") == "eve_retrieval_prod"
+
+
+def test_prod_uses_the_production_audience_and_the_prod_runtime():
+    backoffice = Backoffice()
+    ok, lines = sync(
+        ["effis", "eve_retrieval"], ["prod"], ARNS, ENV, token_for=tokens, post=backoffice
+    )
+    assert ok, lines
+    assert backoffice.calls == [
+        (
+            "https://backoffice.eve-chat.chat",
+            "token-for-eve-backoffice-production",
+            {"name": "effis", "runtime_arn": ARNS["effis"]},
+        ),
+        (
+            "https://backoffice.eve-chat.chat",
+            "token-for-eve-backoffice-production",
+            {"name": "eve_retrieval", "runtime_arn": ARNS["eve_retrieval_prod"]},
+        ),
+    ]
 
 
 def test_each_environment_gets_its_own_key_url_and_runtime():

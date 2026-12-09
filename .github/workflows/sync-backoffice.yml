@@ -2,9 +2,9 @@ name: Sync back offices
 
 # Deploys already sync the servers they deploy (deploy.yml, deploy-eve-retrieval.yml).
 # This covers what does not redeploy: a change to CITATION.cff alone, and a
-# manual run to backfill every server. It refreshes the rows on the dev back
-# office (staging once the sync has been tried out), and creates a row for a
-# deployed server that has none. See scripts/sync_backoffice.py.
+# manual run to backfill every server. It refreshes the rows on the dev,
+# staging, and production back offices, and creates a row for a deployed server
+# that has none. Production creates that row disabled. See scripts/sync_backoffice.py.
 
 on:
   push:
@@ -88,9 +88,8 @@ jobs:
           MODE: ${{ steps.select.outputs.mode }}
           SERVERS: ${{ steps.select.outputs.servers }}
         run: |
-          # Dev only while the sync is being tried out. Add --env staging to sync staging too.
           if [ "$MODE" = "all" ]; then
-            python scripts/sync_backoffice.py --all --env dev --region "$AWS_REGION"
+            python scripts/sync_backoffice.py --all --region "$AWS_REGION"
           else
-            python scripts/sync_backoffice.py --servers-json "$SERVERS" --env dev --region "$AWS_REGION"
+            python scripts/sync_backoffice.py --servers-json "$SERVERS" --region "$AWS_REGION"
           fi
