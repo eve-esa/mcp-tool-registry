@@ -6,19 +6,11 @@ abstract: >-
   MCP server that searches datasets, models and pipelines on the EO Training
   Data Lab (EOTDL).
 authors:
-  - given-names: Antonio
-    family-names: Lopez
-    alias: Lopez-Antonio
-    affiliation: Pi School
-  - given-names: Jino
-    family-names: Rohit
-    alias: JINO-ROHIT
-    affiliation: Pi School
-  - given-names: Eva
-    family-names: Gmelich Meijling
-    alias: Evameijling
-    affiliation: ESA's Φ-lab
-    website: https://cin.philab.esa.int/databases/researchers-db/eva-gmelich-meijling
+  - given-names: Juan B.
+    family-names: Pedro
+    alias: juansensio
+    affiliation: Earthpulse
+    website: https://juansensio.com
 keywords:
   - mcp
   - earth-observation
