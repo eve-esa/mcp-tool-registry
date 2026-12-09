@@ -246,6 +246,8 @@ The cache falls back to the system temp dir if the default is not writable.
 ## Authors
 
 - **Cristopher Castro Traba**, [@CristopherCastro](https://github.com/CristopherCastro)
+- **Antonio Lopez**, [@Lopez-Antonio](https://github.com/Lopez-Antonio), Pi School
+- **Mohammad Ammar Mughees**, [@Black-Lights](https://github.com/Black-Lights), Pi School
 
 ## Citation
 

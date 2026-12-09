@@ -17,6 +17,14 @@ authors:
   - given-names: Cristopher
     family-names: Castro Traba
     alias: CristopherCastro
+  - given-names: Antonio
+    family-names: Lopez
+    alias: Lopez-Antonio
+    affiliation: Pi School
+  - given-names: Mohammad Ammar
+    family-names: Mughees
+    alias: Black-Lights
+    affiliation: Pi School
 keywords:
   - mcp
   - earth-observation
