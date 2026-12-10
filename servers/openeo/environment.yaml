@@ -1,0 +1,23 @@
+services:
+  - id: openeo
+    label: openEO on Copernicus Data Space
+    provider: Copernicus Data Space Ecosystem
+    url: https://openeo.dataspace.copernicus.eu/
+    tools:
+      - search_openeo_docs
+      - get_openeo_process_graph
+      - create_and_start_job
+      - list_jobs
+      - describe_job
+      - get_job_logs
+      - get_result_download_link
+    credentials:
+      - header: X-OpenEO-Refresh-Token
+        label: openEO refresh token (CDSE)
+        help: >-
+          Long-lived refresh token from a Copernicus Data Space login, e.g.
+          from the openEO Python client after authenticate_oidc() (stored in
+          refresh-tokens.json). The server uses it to get fresh access tokens
+          itself. Log in again if it stops working after a long idle period.
+        url: https://dataspace.copernicus.eu/
+        secret: true
