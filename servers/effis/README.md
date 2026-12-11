@@ -2,6 +2,8 @@
 
 MCP server for European wildfire analysis. It retrieves burnt area polygons from the European Forest Fire Information System (EFFIS) and computes Sentinel-2 NDVI and BAIS2 time series around fire events through the Copernicus Data Space Ecosystem.
 
+`get_effis_burnt_areas` ranks every fire that matches the date, bbox, and filters, then returns only the largest `max_features` (at most 100). A year in EFFIS is about 20,000 fires, and the service does not sort by area. For the biggest fire in 2026, call it with `date="2026"` and `max_features=1`. A span of years uses `date_from` and `date_to` (`2024`, `2024-06`, or `2024-06-01`) with no `date`. `matched_total` is the full match count. Filters are `country` (Greece is `EL`), `province`, `commune`, `min_area_ha`, `max_area_ha`, `land_cover`, and `min_natura2000_pct`. `forest` is the sum of broadleaved, coniferous, and mixed forest. Province and commune use the EFFIS spelling, which is often not English. The default bbox is Europe (`-18,27,42,72`). When `EFFIS_SHAPEFILE_DIR` points at a `modis.ba.poly` dump, every query except `today`, `week`, and `month` is filtered on that file.
+
 ## Output files
 
 The tools write GeoJSON, CSV, JSON, and plots under `EFFIS_SAVE_DIR`. When that variable is unset, they use a folder named `effis` in the system temp directory. The tool result names the absolute path of each file it means to return.

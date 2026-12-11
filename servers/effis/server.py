@@ -10,7 +10,7 @@ An MCP server providing European wildfire detection tools via:
 
 Tools:
     geocode_place           — convert a place name to a bounding box
-    get_effis_burnt_areas   — burnt area fires with bboxes
+    get_effis_burnt_areas   — largest burnt areas for a date and filters
     compute_metrics         — burn-masked NDVI, NBR, BAIS2 series and VRR
 
 Usage:
@@ -32,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import codecs
 import hashlib
+import heapq
 import io
 import json
 import logging
@@ -40,9 +41,11 @@ import os
 import re as _re
 import sys
 import tempfile
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape as _xml_escape
 
 import httpx
 import matplotlib
@@ -147,11 +150,27 @@ async def _http_get(
     params: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
 ) -> httpx.Response:
-    """Perform an async HTTP GET with sensible defaults."""
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
-        resp = await client.get(url, params=params, headers=headers)
-        resp.raise_for_status()
-        return resp
+    """GET with two retries when EFFIS answers 502, 503, or 504."""
+    delay = 1.0
+    response: httpx.Response | None = None
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
+                response = await client.get(url, params=params, headers=headers)
+        except httpx.TransportError:
+            if attempt == 2:
+                raise
+            await asyncio.sleep(delay)
+            delay *= 2
+            continue
+        if response.status_code not in {502, 503, 504} or attempt == 2:
+            response.raise_for_status()
+            return response
+        await asyncio.sleep(delay)
+        delay *= 2
+    assert response is not None
+    response.raise_for_status()
+    return response
 
 
 def _add_months(dt: datetime, months: int) -> datetime:
@@ -463,105 +482,554 @@ def _burnt_area_blocks(
     return [_text_block(json.dumps(summary, default=str))]
 
 
+# EFFIS modis.ba.poly columns, from DescribeFeatureType on
+# https://maps.effis.emergency.copernicus.eu/effis (checked 2026-12-11) and the
+# Earthrise notebook schema. Land-cover values are percent of the burnt area.
+# Forest is the sum of the three forest classes. MapServer rejects ogc:Add, so
+# that sum is applied here, not in the WFS filter.
+_LAND_COVER_FIELDS = (
+    ("broadlea", "BROADLEA"),
+    ("conifer", "CONIFER"),
+    ("mixed", "MIXED"),
+    ("scleroph", "SCLEROPH"),
+    ("transit", "TRANSIT"),
+    ("othernatlc", "OTHERNATLC"),
+    ("agriareas", "AGRIAREAS"),
+    ("artifsurf", "ARTIFSURF"),
+    ("otherlc", "OTHERLC"),
+)
+_LAND_COVER_GROUPS = {
+    "forest": ("BROADLEA", "CONIFER", "MIXED"),
+    "shrub": ("SCLEROPH", "TRANSIT"),
+    "natural": ("BROADLEA", "CONIFER", "MIXED", "SCLEROPH", "TRANSIT", "OTHERNATLC"),
+    "agriculture": ("AGRIAREAS",),
+    "artificial": ("ARTIFSURF",),
+}
+_LAND_COVER_ALIASES = {
+    "broadleaf": "broadlea",
+    "broadleaved": "broadlea",
+    "coniferous": "conifer",
+    "sclerophyll": "scleroph",
+    "sclerophyllous": "scleroph",
+    "transitional": "transit",
+    "agriculture": "agriculture",
+    "agricultural": "agriculture",
+    "farmland": "agriculture",
+    "urban": "artificial",
+    "artificial": "artificial",
+    "forest": "forest",
+    "shrub": "shrub",
+    "shrubland": "shrub",
+    "natural": "natural",
+}
+# EFFIS COUNTRY is ISO 3166-1 alpha-2 except Greece (EL, not GR) and the
+# United Kingdom (UK, not GB). Those two exceptions are in the live layer
+# (COUNTRY=EL, COUNTRY=UK). Other names are the English names of countries
+# inside the EFFIS extent.
+_COUNTRY_ALIASES = {
+    "albania": "AL",
+    "algeria": "DZ",
+    "armenia": "AM",
+    "austria": "AT",
+    "azerbaijan": "AZ",
+    "belarus": "BY",
+    "belgium": "BE",
+    "bosnia": "BA",
+    "bosnia and herzegovina": "BA",
+    "bulgaria": "BG",
+    "croatia": "HR",
+    "cyprus": "CY",
+    "czech republic": "CZ",
+    "czechia": "CZ",
+    "denmark": "DK",
+    "egypt": "EG",
+    "england": "UK",
+    "estonia": "EE",
+    "finland": "FI",
+    "france": "FR",
+    "georgia": "GE",
+    "germany": "DE",
+    "great britain": "UK",
+    "greece": "EL",
+    "hellas": "EL",
+    "hungary": "HU",
+    "iceland": "IS",
+    "ireland": "IE",
+    "israel": "IL",
+    "italy": "IT",
+    "jordan": "JO",
+    "latvia": "LV",
+    "lebanon": "LB",
+    "libya": "LY",
+    "lithuania": "LT",
+    "luxembourg": "LU",
+    "macedonia": "MK",
+    "malta": "MT",
+    "moldova": "MD",
+    "montenegro": "ME",
+    "morocco": "MA",
+    "netherlands": "NL",
+    "north macedonia": "MK",
+    "norway": "NO",
+    "poland": "PL",
+    "portugal": "PT",
+    "romania": "RO",
+    "scotland": "UK",
+    "serbia": "RS",
+    "slovakia": "SK",
+    "slovenia": "SI",
+    "spain": "ES",
+    "sweden": "SE",
+    "switzerland": "CH",
+    "syria": "SY",
+    "tunisia": "TN",
+    "turkey": "TR",
+    "turkiye": "TR",
+    "türkiye": "TR",
+    "uk": "UK",
+    "ukraine": "UA",
+    "united kingdom": "UK",
+    "wales": "UK",
+}
+_DATE_LAYERS = {
+    "today": ("ms:modis.ba.poly.today", "today"),
+    "week": ("ms:modis.ba.poly.week", "last_7_days"),
+    "month": ("ms:modis.ba.poly.month", "last_30_days"),
+}
+_MAX_RETURNED_FIRES = 100
+# One EFFIS year is about 20,000 fires (20,186 for 2026 on 2026-12-11).
+# Above this, a land-cover sum cannot be ranked on the live service.
+_WFS_ATTRIBUTE_CAP = 30_000
+_WFS_ATTRIBUTE_PAGE = 2_000
+_WFS_AREA_HI = 500_000.0
+_WFS_ATTRIBUTES = (
+    "id,FIREDATE,FINALDATE,COUNTRY,PROVINCE,COMMUNE,AREA_HA,"
+    "BROADLEA,CONIFER,MIXED,SCLEROPH,TRANSIT,OTHERNATLC,"
+    "AGRIAREAS,ARTIFSURF,OTHERLC,PERCNA2K,CLASS"
+)
+
+
+def _blank(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _optional_float(value: Any, name: str) -> float | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number.") from None
+    if number < 0:
+        raise ValueError(f"{name} must be zero or greater.")
+    return number
+
+
+def _num_literal(value: float) -> str:
+    if abs(value - round(value)) < 1e-6:
+        return str(int(round(value)))
+    return f"{value:.2f}"
+
+
+def _coord_literal(value: float) -> str:
+    return f"{value:.6f}".rstrip("0").rstrip(".")
+
+
+def _resolve_country(value: str | None) -> str | None:
+    raw = _blank(value)
+    if raw is None:
+        return None
+    key = raw.casefold()
+    if key in _COUNTRY_ALIASES:
+        return _COUNTRY_ALIASES[key]
+    if len(raw) == 2 and raw.isalpha():
+        code = raw.upper()
+        if code == "GR":
+            return "EL"
+        if code == "GB":
+            return "UK"
+        return code
+    raise ValueError(
+        f'Unknown country "{raw}". Pass an EFFIS code such as EL, ES, or IT, '
+        "or an English name such as Greece. Greece is EL, not GR. "
+        "The United Kingdom is UK, not GB."
+    )
+
+
+def _resolve_land_cover(value: str | None) -> tuple[str, tuple[str, ...]] | None:
+    raw = _blank(value)
+    if raw is None:
+        return None
+    key = raw.casefold().replace("-", "").replace(" ", "").replace("_", "")
+    key = _LAND_COVER_ALIASES.get(key, key)
+    if key in _LAND_COVER_GROUPS:
+        return key, _LAND_COVER_GROUPS[key]
+    singles = {short: (column,) for short, column in _LAND_COVER_FIELDS}
+    if key in singles:
+        return key, singles[key]
+    names = ", ".join([short for short, _column in _LAND_COVER_FIELDS] + list(_LAND_COVER_GROUPS))
+    raise ValueError(f'Unknown land_cover "{raw}". Use one of: {names}.')
+
+
+def _parse_date(value: str | None) -> tuple[str, str | None, str]:
+    """Return WFS layer, FIREDATE prefix, and the label used in file names."""
+    raw = _blank(value)
+    if raw is None:
+        return "ms:modis.ba.poly", None, "season"
+    shortcut = _DATE_LAYERS.get(raw.lower())
+    if shortcut:
+        layer, label = shortcut
+        return layer, None, label
+    if not _re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", raw):
+        raise ValueError(
+            'date must be "today", "week", "month", or a calendar prefix such as "2026", "2026-07", or "2026-07-23".'
+        )
+    return "ms:modis.ba.poly", raw, raw
+
+
+@dataclass
+class _FireQuery:
+    """One burnt-area search. The server ranks every match, then keeps the largest."""
+
+    layer: str
+    date_prefix: str | None
+    date_from: str | None
+    date_to: str | None
+    date_label: str
+    bbox: tuple[float, float, float, float]
+    country: str | None
+    province: str | None
+    commune: str | None
+    min_area_ha: float | None
+    max_area_ha: float | None
+    land_cover_name: str | None
+    land_cover_fields: tuple[str, ...]
+    min_land_cover_pct: float | None
+    min_natura2000_pct: float | None
+
+    @property
+    def land_cover_is_group(self) -> bool:
+        return len(self.land_cover_fields) > 1
+
+    def public(self) -> dict[str, Any]:
+        west, south, east, north = self.bbox
+        data: dict[str, Any] = {
+            "date": None if self.date_label == "season" else self.date_label,
+            "date_from": self.date_from,
+            "date_to": self.date_to,
+            "bbox": f"{_coord_literal(west)},{_coord_literal(south)},{_coord_literal(east)},{_coord_literal(north)}",
+            "country": self.country,
+            "province": self.province,
+            "commune": self.commune,
+            "min_area_ha": self.min_area_ha,
+            "max_area_ha": self.max_area_ha,
+            "land_cover": self.land_cover_name,
+            "min_land_cover_pct": self.min_land_cover_pct,
+            "min_natura2000_pct": self.min_natura2000_pct,
+        }
+        return {key: item for key, item in data.items() if item is not None}
+
+
+def _parse_bound(value: str | None, name: str) -> str | None:
+    raw = _blank(value)
+    if raw is None:
+        return None
+    if not _re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", raw):
+        raise ValueError(f'{name} must be "2024", "2024-06", or "2024-06-01".')
+    return raw
+
+
+def _exclusive_upper(end: str) -> str:
+    """First FIREDATE string past an inclusive year, month, or day."""
+    if len(end) == 4:
+        return f"{int(end) + 1:04d}"
+    if len(end) == 7:
+        year, month = int(end[:4]), int(end[5:7])
+        if month == 12:
+            return f"{year + 1:04d}-01"
+        return f"{year:04d}-{month + 1:02d}"
+    year, month, day = (int(part) for part in end.split("-"))
+    nxt = datetime(year, month, day) + timedelta(days=1)
+    return nxt.strftime("%Y-%m-%d")
+
+
+def _bound_start(value: str) -> str:
+    if len(value) == 4:
+        return f"{value}-01-01"
+    if len(value) == 7:
+        return f"{value}-01"
+    return value
+
+
+def _bound_end(value: str) -> str:
+    if len(value) == 4:
+        return f"{value}-12-31"
+    if len(value) == 7:
+        year, month = int(value[:4]), int(value[5:7])
+        if month == 12:
+            nxt = datetime(year + 1, 1, 1)
+        else:
+            nxt = datetime(year, month + 1, 1)
+        last = nxt - timedelta(days=1)
+        return last.strftime("%Y-%m-%d")
+    return value
+
+
+def _date_in_range(firedates: Any, query: _FireQuery) -> bool:
+    text = str(firedates or "")
+    if query.date_prefix and not text.startswith(query.date_prefix):
+        return False
+    if query.date_from and text < query.date_from:
+        return False
+    return not (query.date_to and text >= _exclusive_upper(query.date_to))
+
+
+def _parse_fire_query(
+    bbox: str,
+    max_features: int,
+    date: str | None,
+    date_from: str | None,
+    date_to: str | None,
+    country: str | None,
+    province: str | None,
+    commune: str | None,
+    min_area_ha: float | None,
+    max_area_ha: float | None,
+    land_cover: str | None,
+    min_land_cover_pct: float | None,
+    min_natura2000_pct: float | None,
+) -> tuple[_FireQuery, int, bool]:
+    try:
+        limit = int(max_features)
+    except (TypeError, ValueError):
+        raise ValueError("max_features must be a positive integer.") from None
+    if limit < 1:
+        raise ValueError("max_features must be at least 1.")
+    capped = limit > _MAX_RETURNED_FIRES
+    if capped:
+        limit = _MAX_RETURNED_FIRES
+    try:
+        west, south, east, north = (float(part) for part in str(bbox).split(","))
+    except (TypeError, ValueError):
+        raise ValueError(f'Invalid bbox "{bbox}". Use west,south,east,north in degrees.') from None
+    if south > north or west > east:
+        raise ValueError("bbox south must be <= north and west <= east.")
+    layer, prefix, label = _parse_date(date)
+    start = _parse_bound(date_from, "date_from")
+    end = _parse_bound(date_to, "date_to")
+    if start and end and _bound_start(start) > _bound_end(end):
+        raise ValueError("date_from is after date_to.")
+    if label == "season" and (start or end):
+        label = f"{start or 'start'}_{end or 'end'}"
+    min_area = _optional_float(min_area_ha, "min_area_ha")
+    max_area = _optional_float(max_area_ha, "max_area_ha")
+    if min_area is not None and max_area is not None and min_area > max_area:
+        raise ValueError("min_area_ha is greater than max_area_ha.")
+    cover = _resolve_land_cover(land_cover)
+    if cover is None:
+        if _blank(min_land_cover_pct) is not None or isinstance(min_land_cover_pct, (int, float)):
+            raise ValueError("min_land_cover_pct needs land_cover.")
+        cover_name: str | None = None
+        cover_fields: tuple[str, ...] = ()
+        cover_min = None
+    else:
+        cover_name, cover_fields = cover
+        cover_min = 50.0 if min_land_cover_pct is None else _optional_float(min_land_cover_pct, "min_land_cover_pct")
+        if cover_min is None:
+            cover_min = 50.0
+        if not 0 <= cover_min <= 100:
+            raise ValueError("min_land_cover_pct must be between 0 and 100.")
+    natura = _optional_float(min_natura2000_pct, "min_natura2000_pct")
+    if natura is not None and natura > 100:
+        raise ValueError("min_natura2000_pct must be between 0 and 100.")
+    query = _FireQuery(
+        layer=layer,
+        date_prefix=prefix,
+        date_from=start,
+        date_to=end,
+        date_label=label,
+        bbox=(west, south, east, north),
+        country=_resolve_country(country),
+        province=_blank(province),
+        commune=_blank(commune),
+        min_area_ha=min_area,
+        max_area_ha=max_area,
+        land_cover_name=cover_name,
+        land_cover_fields=cover_fields,
+        min_land_cover_pct=cover_min,
+        min_natura2000_pct=natura,
+    )
+    return query, limit, capped
+
+
+def _prop_float(props: dict, *names: str) -> float:
+    for name in names:
+        if name not in props:
+            continue
+        raw = props.get(name)
+        if raw is None or raw == "":
+            return 0.0
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return 0.0
+    return 0.0
+
+
+def _area_ha(props: dict) -> float:
+    return _prop_float(props, "AREA_HA")
+
+
+def _name_has(value: Any, needle: str) -> bool:
+    return needle.casefold() in str(value or "").casefold()
+
+
+def _fire_matches(props: dict, query: _FireQuery) -> bool:
+    if not _date_in_range(props.get("FIREDATE"), query):
+        return False
+    if query.country and str(props.get("COUNTRY", "")).strip().upper() != query.country:
+        return False
+    if query.province and not _name_has(props.get("PROVINCE"), query.province):
+        return False
+    if query.commune and not _name_has(props.get("COMMUNE"), query.commune):
+        return False
+    area = _area_ha(props)
+    if query.min_area_ha is not None and area < query.min_area_ha:
+        return False
+    if query.max_area_ha is not None and area > query.max_area_ha:
+        return False
+    if query.land_cover_fields:
+        share = sum(_prop_float(props, column) for column in query.land_cover_fields)
+        minimum = query.min_land_cover_pct or 0.0
+        if minimum <= 0:
+            if share <= 0:
+                return False
+        elif share < minimum:
+            return False
+    return not (query.min_natura2000_pct is not None and _prop_float(props, "PERCNA2K") < query.min_natura2000_pct)
+
+
+class _TopFires:
+    """Keep the largest fires while counting every match."""
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self.matched = 0
+        self._heap: list[tuple[float, int, dict]] = []
+        self._seq = 0
+
+    def would_keep(self, area: float) -> bool:
+        if self.limit < 1:
+            return False
+        return len(self._heap) < self.limit or area > self._heap[0][0]
+
+    def reject(self) -> None:
+        self.matched += 1
+
+    def add(self, area: float, feature: dict) -> None:
+        self.matched += 1
+        if not self.would_keep(area):
+            return
+        self._seq += 1
+        item = (area, self._seq, feature)
+        if len(self._heap) < self.limit:
+            heapq.heappush(self._heap, item)
+        else:
+            heapq.heapreplace(self._heap, item)
+
+    def features(self) -> list[dict]:
+        ranked = sorted(self._heap, key=lambda item: (item[0], item[1]), reverse=True)
+        return [item[2] for item in ranked]
+
+
+def _rank_features(
+    features: list[dict],
+    query: _FireQuery,
+    max_features: int,
+) -> tuple[list[dict], int]:
+    selector = _TopFires(max_features)
+    for feature in features:
+        props = feature.get("properties") or {}
+        if not _fire_matches(props, query):
+            continue
+        area = _area_ha(props)
+        if not selector.would_keep(area):
+            selector.reject()
+            continue
+        selector.add(area, feature)
+    return selector.features(), selector.matched
+
+
+def _record_props(record, fields: list[str], encoding: str) -> dict:
+    props = {}
+    for index, name in enumerate(fields):
+        value = record[index]
+        if hasattr(value, "isoformat"):
+            value = value.isoformat()
+        elif isinstance(value, (bytes, bytearray)):
+            value = value.decode(encoding, errors="replace")
+        props[name] = value
+    return props
+
+
 def _read_burnt_areas_from_shapefile(
     shapefile_dir: str,
-    target_date: str | None = None,
-    bbox: str | None = None,
-    max_features: int = 50,
-) -> dict:
-    """
-    Read burnt area features from a local EFFIS shapefile.
+    query: _FireQuery,
+    max_features: int,
+) -> tuple[list[dict], int]:
+    """Rank every shapefile row that matches, then keep the largest polygons.
 
-    Uses pyshp to read the .shp/.dbf/.shx files downloaded from:
-    https://maps.effis.emergency.copernicus.eu/effis?service=WFS&
-    request=getfeature&typename=ms:modis.ba.poly&version=1.1.0&
-    outputformat=SHAPEZIP
-
-    Args:
-        shapefile_dir: Path to directory containing modis.ba.poly.shp etc.
-        target_date:   Filter to this date prefix (e.g. "2023-08-22", "2025-07", "2023").
-        bbox:          Optional "west,south,east,north" bounding box filter.
-        max_features:  Maximum features to return.
-
-    Returns:
-        GeoJSON FeatureCollection dict.
+    The EFFIS dump is one row per fire (about 20,000 in 2026). Stopping at
+    max_features during the scan returns the first rows in file order, not
+    the largest fires.
     """
     import shapefile  # pyshp
 
-    shp_path = Path(shapefile_dir)
-    # Find the .shp file
-    shp_files = list(shp_path.glob("*.shp"))
+    shp_files = list(Path(shapefile_dir).glob("*.shp"))
     if not shp_files:
         raise FileNotFoundError("No .shp file found in the shapefile directory")
 
-    # Parse bbox if provided
-    bbox_filter = None
-    if bbox:
-        parts = [float(x) for x in bbox.split(",")]
-        if len(parts) == 4:
-            bbox_filter = (parts[0], parts[1], parts[2], parts[3])  # W, S, E, N
-
+    west, south, east, north = query.bbox
     text_encoding = _shapefile_text_encoding(shp_files[0])
     sf = shapefile.Reader(
         str(shp_files[0]),
         encoding=text_encoding,
         encodingErrors="replace",
     )
-    fields = [f[0] for f in sf.fields[1:]]  # skip DeletionFlag
+    fields = [field[0] for field in sf.fields[1:]]
     firedate_idx = fields.index("FIREDATE") if "FIREDATE" in fields else None
+    selector = _TopFires(max_features)
 
-    features = []
-    for i, rec in enumerate(sf.iterRecords()):
-        # Date filter
-        if target_date and firedate_idx is not None:
-            fdate = str(rec[firedate_idx])
-            if not fdate.startswith(target_date):
-                continue
-
-        # BBOX filter (rough — check record bbox against query bbox)
-        if bbox_filter:
-            try:
-                shape = sf.shape(i)
-                sb = shape.bbox  # (minx, miny, maxx, maxy) — but shapefile coords
-                # shapefile bbox: (min_lon, min_lat, max_lon, max_lat)
-                # Note: EFFIS shapefile is in EPSG:4326
-                if sb[2] < bbox_filter[0] or sb[0] > bbox_filter[2] or sb[3] < bbox_filter[1] or sb[1] > bbox_filter[3]:
-                    continue
-            except Exception:
-                pass
-
-        # Build GeoJSON feature
-        props = {}
-        for j, fname in enumerate(fields):
-            val = rec[j]
-            if hasattr(val, "isoformat"):
-                val = val.isoformat()
-            elif isinstance(val, (bytes, bytearray)):
-                val = val.decode(text_encoding, errors="replace")
-            props[fname] = val
-
-        # Read geometry
+    for index, record in enumerate(sf.iterRecords()):
+        if firedate_idx is not None and not _date_in_range(record[firedate_idx], query):
+            continue
+        props = _record_props(record, fields, text_encoding)
+        if not _fire_matches(props, query):
+            continue
         try:
-            shape = sf.shape(i)
+            shape = sf.shape(index)
+            sb = shape.bbox
+        except Exception:
+            continue
+        if sb[2] < west or sb[0] > east or sb[3] < south or sb[1] > north:
+            continue
+        area = _area_ha(props)
+        if not selector.would_keep(area):
+            selector.reject()
+            continue
+        try:
             geom = shape.__geo_interface__
         except Exception:
             geom = None
-
-        features.append(
-            {
-                "type": "Feature",
-                "properties": props,
-                "geometry": geom,
-            }
+        selector.add(
+            area,
+            {"type": "Feature", "properties": props, "geometry": geom},
         )
 
-        if len(features) >= max_features:
-            break
-
-    return {
-        "type": "FeatureCollection",
-        "features": features,
-    }
+    return selector.features(), selector.matched
 
 
 def _gml_to_geojson(gml_text: str | bytes) -> dict:
@@ -797,6 +1265,362 @@ async def geocode_place(
     )
 
 
+# ===== EFFIS WFS ranking ====================================================
+# Checked against the live MapServer on 2026-12-11:
+# - OGC FILTER comparisons work (COUNTRY=PT, AREA_HA >= 90000, FIREDATE like 2026*).
+#   https://mapserver.org/ogc/filter.html
+# - FILTER and the BBOX parameter cannot be combined. The box has to sit inside
+#   the filter. gml:Box coordinates are latitude,longitude, the order MapServer
+#   writes in boundedBy. Longitude first returned 0 fires for a box that has 58.
+# - SORTBY=AREA_HA D is alphabetical, so "999" comes before "67521". The largest
+#   fires are found by counting AREA_HA >= T (RESULTTYPE=hits) and fetching
+#   that slice. ogc:Add is rejected, so forest/shrub/natural sums are local.
+# - DescribeFeatureType lists msGeometry plus the 19 attributes as strings:
+#   https://maps.effis.emergency.copernicus.eu/effis
+
+
+def _xml_text(value: str) -> str:
+    return _xml_escape(value, {'"': "&quot;", "'": "&apos;"})
+
+
+def _cmp(op: str, prop: str, number: float) -> str:
+    return (
+        f"<ogc:{op}>"
+        f"<ogc:PropertyName>{prop}</ogc:PropertyName>"
+        f"<ogc:Literal>{_num_literal(number)}</ogc:Literal>"
+        f"</ogc:{op}>"
+    )
+
+
+def _cmp_text(op: str, prop: str, literal: str) -> str:
+    return (
+        f"<ogc:{op}>"
+        f"<ogc:PropertyName>{prop}</ogc:PropertyName>"
+        f"<ogc:Literal>{_xml_text(literal)}</ogc:Literal>"
+        f"</ogc:{op}>"
+    )
+
+
+def _eq(prop: str, literal: str) -> str:
+    return (
+        "<ogc:PropertyIsEqualTo>"
+        f"<ogc:PropertyName>{prop}</ogc:PropertyName>"
+        f"<ogc:Literal>{_xml_text(literal)}</ogc:Literal>"
+        "</ogc:PropertyIsEqualTo>"
+    )
+
+
+def _prefix_like(prop: str, prefix: str) -> str:
+    return (
+        '<ogc:PropertyIsLike wildCard="*" singleChar="." escapeChar="!">'
+        f"<ogc:PropertyName>{prop}</ogc:PropertyName>"
+        f"<ogc:Literal>{_xml_text(prefix)}*</ogc:Literal>"
+        "</ogc:PropertyIsLike>"
+    )
+
+
+def _contains_like(prop: str, text: str) -> str:
+    safe = text.replace("!", "!!").replace("*", "!*").replace(".", "!.")
+    return (
+        '<ogc:PropertyIsLike wildCard="*" singleChar="." escapeChar="!" matchCase="false">'
+        f"<ogc:PropertyName>{prop}</ogc:PropertyName>"
+        f"<ogc:Literal>*{_xml_text(safe)}*</ogc:Literal>"
+        "</ogc:PropertyIsLike>"
+    )
+
+
+def _bbox_filter(west: float, south: float, east: float, north: float) -> str:
+    return (
+        "<ogc:BBOX><ogc:PropertyName>msGeometry</ogc:PropertyName>"
+        '<gml:Box srsName="EPSG:4326">'
+        f"<gml:coordinates>{_coord_literal(south)},{_coord_literal(west)} "
+        f"{_coord_literal(north)},{_coord_literal(east)}</gml:coordinates>"
+        "</gml:Box></ogc:BBOX>"
+    )
+
+
+def _ogc_filter(parts: list[str], op: str = "And") -> str:
+    if not parts:
+        raise ValueError("EFFIS filter has no clauses.")
+    body = parts[0] if len(parts) == 1 else f"<ogc:{op}>{''.join(parts)}</ogc:{op}>"
+    return (
+        f'<ogc:Filter xmlns:ogc="http://www.opengis.net/ogc" xmlns:gml="http://www.opengis.net/gml">{body}</ogc:Filter>'
+    )
+
+
+def _server_clauses(query: _FireQuery, area_floor: float | None) -> list[str]:
+    west, south, east, north = query.bbox
+    parts = [_bbox_filter(west, south, east, north)]
+    if query.date_prefix:
+        parts.append(_prefix_like("FIREDATE", query.date_prefix))
+    if query.date_from:
+        parts.append(_cmp_text("PropertyIsGreaterThanOrEqualTo", "FIREDATE", query.date_from))
+    if query.date_to:
+        parts.append(_cmp_text("PropertyIsLessThan", "FIREDATE", _exclusive_upper(query.date_to)))
+    if query.country:
+        parts.append(_eq("COUNTRY", query.country))
+    if query.province:
+        parts.append(_contains_like("PROVINCE", query.province))
+    if query.commune:
+        parts.append(_contains_like("COMMUNE", query.commune))
+    floor = query.min_area_ha
+    if area_floor is not None:
+        floor = area_floor if floor is None else max(floor, area_floor)
+    if floor is not None and floor > 0:
+        parts.append(_cmp("PropertyIsGreaterThanOrEqualTo", "AREA_HA", floor))
+    if query.max_area_ha is not None:
+        parts.append(_cmp("PropertyIsLessThanOrEqualTo", "AREA_HA", query.max_area_ha))
+    if query.land_cover_fields and not query.land_cover_is_group:
+        column = query.land_cover_fields[0]
+        minimum = query.min_land_cover_pct or 0.0
+        if minimum <= 0:
+            parts.append(_cmp("PropertyIsGreaterThan", column, 0))
+        else:
+            parts.append(_cmp("PropertyIsGreaterThanOrEqualTo", column, minimum))
+    if query.min_natura2000_pct is not None:
+        if query.min_natura2000_pct <= 0:
+            parts.append(_cmp("PropertyIsGreaterThan", "PERCNA2K", 0))
+        else:
+            parts.append(_cmp("PropertyIsGreaterThanOrEqualTo", "PERCNA2K", query.min_natura2000_pct))
+    return parts
+
+
+def _exception_text(content: bytes) -> str | None:
+    if b"ExceptionText" not in content and b"ServiceException" not in content:
+        return None
+    match = _re.search(
+        rb"(?:ExceptionText|ServiceException[^>]*)>([^<]+)",
+        content,
+    )
+    if not match:
+        return "EFFIS WFS request failed."
+    return match.group(1).decode("utf-8", "replace").strip()
+
+
+async def _wfs_request(params: dict[str, str]) -> bytes:
+    response = await _http_get(EFFIS_OWS, params=params)
+    return response.content
+
+
+async def _wfs_hits(layer: str, filt: str) -> tuple[int | None, list[dict] | None]:
+    content = await _wfs_request(
+        {
+            "SERVICE": "WFS",
+            "REQUEST": "GetFeature",
+            "VERSION": "1.1.0",
+            "TYPENAME": layer,
+            "RESULTTYPE": "hits",
+            "FILTER": filt,
+        }
+    )
+    # A test double, or a server that ignores RESULTTYPE, returns the features.
+    if b"featureMember" in content:
+        return None, _gml_to_geojson(content).get("features", [])
+    error = _exception_text(content)
+    if error:
+        raise RuntimeError(error)
+    match = _re.search(rb'numberOfFeatures="(\d+)"', content)
+    if not match:
+        raise RuntimeError("EFFIS WFS did not return a feature count.")
+    return int(match.group(1)), None
+
+
+async def _wfs_features(
+    layer: str,
+    filt: str,
+    max_features: int,
+    property_name: str | None = None,
+    start_index: int | None = None,
+) -> list[dict]:
+    params = {
+        "SERVICE": "WFS",
+        "REQUEST": "GetFeature",
+        "VERSION": "1.1.0",
+        "TYPENAME": layer,
+        "OUTPUTFORMAT": "GML2",
+        "SRSNAME": "EPSG:4326",
+        "MAXFEATURES": str(max(max_features, 1)),
+        "FILTER": filt,
+    }
+    if property_name:
+        params["PROPERTYNAME"] = property_name
+    if start_index:
+        params["STARTINDEX"] = str(start_index)
+    content = await _wfs_request(params)
+    features = _gml_to_geojson(content).get("features", []) if b"featureMember" in content else []
+    error = _exception_text(content)
+    if error and not features:
+        raise RuntimeError(error)
+    return features
+
+
+async def _count_at(query: _FireQuery, threshold: float) -> int:
+    count, inline = await _wfs_hits(query.layer, _ogc_filter(_server_clauses(query, threshold)))
+    if inline is None:
+        return count or 0
+    return sum(
+        1
+        for feature in inline
+        if _fire_matches(feature.get("properties") or {}, query)
+        and _area_ha(feature.get("properties") or {}) >= threshold
+    )
+
+
+async def _area_threshold(query: _FireQuery, max_features: int) -> tuple[float, int | None]:
+    """Area cut with at most max_features fires at or above it."""
+    low = query.min_area_ha or 0.0
+    high = query.max_area_ha if query.max_area_ha is not None else _WFS_AREA_HI
+    best_area = None
+    best_count = None
+    for _step in range(20):
+        if high - low <= 1:
+            break
+        mid = (low + high) / 2
+        count = await _count_at(query, mid)
+        if count > max_features:
+            low = mid
+        elif count == 0:
+            high = mid
+        else:
+            best_area = mid
+            best_count = count
+            if count == max_features:
+                return mid, count
+            high = mid
+    if best_area is None:
+        return low, None
+    return best_area, best_count
+
+
+async def _wfs_rank_cover_group(
+    query: _FireQuery,
+    max_features: int,
+    total: int,
+) -> tuple[list[dict], int]:
+    if total > _WFS_ATTRIBUTE_CAP:
+        raise ValueError(
+            f"{total} fires match before the land-cover sum. EFFIS cannot add "
+            "those percentages in a filter, so forest, shrub, and natural are "
+            "summed after download. Narrow the date or the country, or set "
+            "EFFIS_SHAPEFILE_DIR to a local modis.ba.poly dump."
+        )
+    filt = _ogc_filter(_server_clauses(query, None))
+    rows: list[dict] = []
+    seen: set[str] = set()
+    start = 0
+    while len(rows) < total:
+        page = await _wfs_features(
+            query.layer,
+            filt,
+            _WFS_ATTRIBUTE_PAGE,
+            property_name=_WFS_ATTRIBUTES,
+            start_index=start or None,
+        )
+        fresh = 0
+        for feature in page:
+            ident = str((feature.get("properties") or {}).get("id", "")).strip()
+            if ident and ident in seen:
+                continue
+            if ident:
+                seen.add(ident)
+            rows.append(feature)
+            fresh += 1
+        if fresh == 0 or len(page) < _WFS_ATTRIBUTE_PAGE:
+            break
+        start += _WFS_ATTRIBUTE_PAGE
+    if len(rows) < total:
+        raise RuntimeError(f"EFFIS returned {len(rows)} of {total} fires, so a land-cover ranking would miss rows.")
+    chosen, matched = _rank_features(rows, query, max_features)
+    if all(feature.get("geometry") for feature in chosen):
+        return chosen, matched
+    ids = [str((feature.get("properties") or {}).get("id", "")).strip() for feature in chosen]
+    ids = [ident for ident in ids if ident]
+    if not ids:
+        return [], matched
+    full = await _wfs_features(
+        query.layer,
+        _ogc_filter([_eq("id", ident) for ident in ids], op="Or"),
+        len(ids),
+    )
+    by_id = {str((feature.get("properties") or {}).get("id", "")).strip(): feature for feature in full}
+    ordered = [by_id[ident] for ident in ids if ident in by_id]
+    ordered.sort(key=lambda feature: _area_ha(feature.get("properties") or {}), reverse=True)
+    return ordered, matched
+
+
+async def _wfs_ranked(query: _FireQuery, max_features: int) -> tuple[list[dict], int]:
+    base = _ogc_filter(_server_clauses(query, None))
+    total, inline = await _wfs_hits(query.layer, base)
+    if inline is not None:
+        return _rank_features(inline, query, max_features)
+    if not total:
+        return [], 0
+    if query.land_cover_is_group:
+        return await _wfs_rank_cover_group(query, max_features, total)
+    if total <= max_features:
+        features = await _wfs_features(query.layer, base, total)
+        chosen, _matched = _rank_features(features, query, max_features)
+        return chosen, total
+    threshold, count = await _area_threshold(query, max_features)
+    if count is None:
+        fetch_n = max_features
+    else:
+        fetch_n = count + 5
+    features = await _wfs_features(
+        query.layer,
+        _ogc_filter(_server_clauses(query, threshold)),
+        fetch_n,
+    )
+    chosen, _matched = _rank_features(features, query, max_features)
+    return chosen, total
+
+
+def _summarize_fire(feature: dict, buffer_km: float) -> dict | None:
+    props = feature.get("properties") or {}
+    geom = feature.get("geometry")
+    if not geom:
+        return None
+    longs: list[float] = []
+    lats: list[float] = []
+    stack = [geom.get("coordinates", [])]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, (list, tuple)) and len(item) >= 2 and isinstance(item[0], (int, float)):
+            longs.append(item[0])
+            lats.append(item[1])
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+    if not longs:
+        return None
+    record = _bbox_record(_expand_bbox_km(min(longs), min(lats), max(longs), max(lats), buffer_km))
+    commune = props.get("COMMUNE", props.get("PROVINCE", ""))
+    record.update(
+        {
+            "id": str(props.get("id", "") or "").strip(),
+            "area_ha": _area_ha(props),
+            "commune": commune or "",
+            "province": str(props.get("PROVINCE", "") or "").strip(),
+            "country": str(props.get("COUNTRY", "") or "").strip(),
+            "firedate": str(props.get("FIREDATE", "") or "").strip(),
+            "finaldate": str(props.get("FINALDATE", "") or "").strip(),
+            "land_cover": {key: round(_prop_float(props, column), 1) for key, column in _LAND_COVER_FIELDS},
+            "natura2000_pct": round(_prop_float(props, "PERCNA2K"), 1),
+            "fire_class": str(props.get("CLASS", "") or "").strip(),
+        }
+    )
+    return record
+
+
+def _summarize_fires(features: list[dict], buffer_km: float) -> list[dict]:
+    fires = []
+    for feature in features:
+        record = _summarize_fire(feature, buffer_km)
+        if record is not None:
+            fires.append(record)
+    fires.sort(key=lambda fire: fire["area_ha"], reverse=True)
+    return fires
+
+
 # ===== Tool 1: EFFIS Burnt Areas (Copernicus) ==============================
 
 
@@ -805,292 +1629,144 @@ async def get_effis_burnt_areas(
     bbox: str = "-18,27,42,72",
     max_features: int = 50,
     date: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     buffer_km: float = 5.0,
     shapefile_dir: str | None = None,
+    country: str | None = None,
+    province: str | None = None,
+    commune: str | None = None,
+    min_area_ha: float | None = None,
+    max_area_ha: float | None = None,
+    land_cover: str | None = None,
+    min_land_cover_pct: float | None = None,
+    min_natura2000_pct: float | None = None,
 ) -> list[TextContent]:
-    """
-    Detect burnt areas from EFFIS and return per-fire bboxes + metadata.
+    """Rank every matching EFFIS burnt area, then return only the largest ones.
 
-    Fetches burnt area polygons from EFFIS and returns a compact list of
-    fires sorted by area (largest first), plus the GeoJSON polygons as an
-    attached file. Each fire entry includes a bbox string ready to pass
-    directly to compute_metrics or other downstream tools.
+    A year is about 20,000 fires. Do not raise max_features to read them.
+    For the biggest fire in 2026, call date="2026" and max_features=1.
+    matched_total is how many fires matched. fires is only the largest slice.
+    Pass each fire's bbox to compute_metrics.
 
-    Workflow:
-        1. Call get_effis_burnt_areas(date=...) → fires with bboxes
-        2. Call compute_metrics(bbox=fires[0].bbox) → NDVI/BAIS2 time series
-
-    Data sources:
-      - "today"/"week"/"month" → pre-filtered WFS layers (live data)
-      - Date (e.g. "2023-08-22", "2023-08", "2023") → local shapefile if available,
-        otherwise paginated WFS
-      - None → full fire season from WFS
+    The default bbox is Europe ("-18,27,42,72"). A fire outside it is excluded.
+    For the whole EFFIS extent use bbox="-30,27,45,72".
 
     Args:
-        bbox:           Bounding box "west,south,east,north" (default: Europe).
-        max_features:   Maximum features to return (default 50).
-        date:           Date filter. Options:
-                        - "today"       → fires in the last 24 hours
-                        - "week"        → fires in the last 7 days
-                        - "month"       → fires in the last 30 days
-                        - "2025-07-29"  → fires on that specific date
-                        - "2025-07"     → fires on that specific month
-                        - "2023"        → fires on that specific year
-                        - None          → full fire season (default)
-        buffer_km:      Buffer around each fire polygon in km (default 5).
-                        Applied with a WGS84 geodesic when computing per-fire
-                        bounding boxes. A buffer that crosses ±180° is split
-                        into two boxes.
-        shapefile_dir:  Path to local EFFIS shapefile directory (containing
-                        modis.ba.poly.shp). Overrides EFFIS_SHAPEFILE_DIR env var.
-                        Used for fast historical date queries.
+        bbox: "west,south,east,north" in degrees.
+        max_features: How many of the largest fires to return (1 to 100).
+        date: "today", "week", "month", or a prefix "2026", "2026-07", "2026-07-23".
+        date_from: Inclusive start, "2024", "2024-06", or "2024-06-01". Combine
+            with date_to for a range. Omit date to scan every year in the range.
+        date_to: Inclusive end, same forms as date_from.
+        buffer_km: Kilometres added around each fire before the bbox is returned.
+        shapefile_dir: Local modis.ba.poly directory. Used for every query except
+            today, week, and month, which stay on the live WFS layers.
+        country: EFFIS code or English name. Greece is EL (not GR). The United
+            Kingdom is UK (not GB). Examples: EL, Greece, ES, Spain, IT, PT.
+        province: Substring of the EFFIS province. Often not English
+            (Ανατολική Αττική, not Attica). For a place, use geocode_place
+            and pass bbox.
+        commune: Substring of the EFFIS commune, same spelling rule as province.
+        min_area_ha: Keep fires at least this many hectares.
+        max_area_ha: Keep fires at most this many hectares.
+        land_cover: Class that must cover the fire. One column: broadlea,
+            conifer, mixed, scleroph, transit, othernatlc, agriareas, artifsurf,
+            otherlc. mixed is mixed forest alone. forest is the sum of
+            broadleaf, conifer, and mixed. shrub is sclerophyll plus
+            transitional shrub. natural adds other natural land. agriculture
+            and artificial are single classes.
+        min_land_cover_pct: Minimum percent for land_cover. Default 50 when
+            land_cover is set. Pass 0 to keep any share above zero.
+        min_natura2000_pct: Minimum percent of the fire inside Natura 2000
+            (EFFIS field PERCNA2K).
 
     Returns:
-        A text summary of fires (bbox, area_ha, commune, country, firedate).
-        When polygons are available, they are written as GeoJSON and the
-        summary gives that absolute path in ``geojson_path``. The platform
-        attaches the file. Fires that cross the antimeridian also include
-        ``bboxes`` and ``antimeridian_split``.
+        JSON with fires (largest first), matched_total, truncated, and filters.
+        Each fire has bbox, area_ha, country, province, commune, firedate,
+        land_cover percentages, and natura2000_pct. Polygons are a GeoJSON
+        file named in geojson_path. The platform attaches that file.
     """
-
-    # Resolve date shortcuts and build WFS params
-    wfs_layer = "ms:modis.ba.poly"
-    date_label = "season"
-    use_sortby = False
-
-    if date:
-        d = date.strip().lower()
-        if d == "today":
-            wfs_layer = "ms:modis.ba.poly.today"
-            date_label = "today"
-        elif d == "week":
-            wfs_layer = "ms:modis.ba.poly.week"
-            date_label = "last_7_days"
-        elif d == "month":
-            wfs_layer = "ms:modis.ba.poly.month"
-            date_label = "last_30_days"
-        else:
-            date_label = d
-            use_sortby = True
-
-    # ── WFS: vector data as GeoJSON ──
-    #
-    # NOTE on EFFIS MapServer limitations (verified March 2026):
-    #   - FILTER param: silently ignored (not applied, no error)
-    #   - CQL_FILTER: ignored (MapServer doesn't support CQL)
-    #   - TIME param on WFS: ignored (only works on WMS)
-    #   - POST XML GetFeature: rejected ("POST request is empty")
-    #
-    # What DOES work:
-    #   - Pre-filtered layers: ms:modis.ba.poly.today/week/month
-    #   - SORTBY=FIREDATE D (newest-first ordering)
-    #   - STARTINDEX for pagination
-    #
-    # For specific dates, prefer local shapefile over WFS pagination.
-    # For today/week/month, always use live WFS (pre-filtered layers).
-
-    logger.info(
-        "EFFIS burnt areas: wfs_layer=%s bbox=%s date=%s",
-        wfs_layer,
-        bbox,
-        date_label,
-    )
+    try:
+        query, limit, capped = _parse_fire_query(
+            bbox,
+            max_features,
+            date,
+            date_from,
+            date_to,
+            country,
+            province,
+            commune,
+            min_area_ha,
+            max_area_ha,
+            land_cover,
+            min_land_cover_pct,
+            min_natura2000_pct,
+        )
+    except ValueError as exc:
+        return [_text_block(_tool_error("invalid_filter", str(exc)))]
 
     result: dict[str, Any] = {
         "source": "EFFIS — Burnt Area Polygons",
-        "date_filter": date_label,
+        "ranking": "area_ha_desc",
+        "date_filter": query.date_label,
+        "filters": query.public(),
     }
+    if capped:
+        result["max_features_capped"] = _MAX_RETURNED_FIRES
     geojson: dict | None = None
 
-    # Resolve shapefile path
-    shp_dir = shapefile_dir or EFFIS_SHAPEFILE_DIR or None
-
     try:
-        if use_sortby and date and shp_dir:
-            # ── Fast path: read from local shapefile ──
-            d = date.strip()
-            logger.info("  Reading from local shapefile: %s", shp_dir)
-            geojson = _read_burnt_areas_from_shapefile(
-                shapefile_dir=shp_dir,
-                target_date=d,
-                bbox=bbox,
-                max_features=max_features,
-            )
+        shp_dir = shapefile_dir or EFFIS_SHAPEFILE_DIR or None
+        # today/week/month keep the live WFS layers. Every other query, including
+        # a year range or no date at all, scans the local dump when one is set.
+        if shp_dir and query.layer == "ms:modis.ba.poly":
+            features, matched = _read_burnt_areas_from_shapefile(shp_dir, query, limit)
             result["data_source"] = "local_shapefile"
-
-        elif use_sortby and date:
-            # ── Paginated fetch for a specific date ──
-            # SORTBY=FIREDATE D returns newest fires first. We fetch in
-            # batches, keep features matching our target date, and stop
-            # once every feature in a batch is older than the target.
-            #
-            # Batch size is adaptive: recent dates use small batches,
-            # older dates use large batches to minimize round-trips.
-            d = date.strip()  # e.g. "2025-07-29", "2025-07", "2023"
-
-            # Parse the date prefix to estimate how far back it is
-            # (used only for adaptive batch sizing).
-            for fmt in ("%Y-%m-%d", "%Y-%m", "%Y"):
-                try:
-                    ref_dt = datetime.strptime(d, fmt)
-                    break
-                except ValueError:
-                    continue
-            else:
-                ref_dt = datetime(2000, 1, 1)
-            days_ago = (datetime.utcnow() - ref_dt).days
-            if days_ago <= 7:
-                batch_size = 200
-            elif days_ago <= 90:
-                batch_size = 500
-            elif days_ago <= 365:
-                batch_size = 1500
-            else:
-                # Very old date — use max batch to minimize requests.
-                # EFFIS full season typically has 5k-30k features.
-                batch_size = 5000
-
-            offset = 0
-            matched: list[dict] = []
-            total_scanned = 0
-
-            while len(matched) < max_features:
-                wfs_params = {
-                    "SERVICE": "WFS",
-                    "REQUEST": "GetFeature",
-                    "TYPENAME": wfs_layer,
-                    "VERSION": "1.1.0",
-                    "OUTPUTFORMAT": "GML2",
-                    "BBOX": bbox,
-                    "SRSNAME": "EPSG:4326",
-                    "MAXFEATURES": str(batch_size),
-                    "STARTINDEX": str(offset),
-                    "SORTBY": "FIREDATE D",
-                }
-                logger.info("  Paginating: offset=%d batch=%d matched=%d", offset, batch_size, len(matched))
-
-                resp = await _http_get(EFFIS_OWS, params=wfs_params)
-                batch = _gml_to_geojson(resp.content)
-                features = batch.get("features", [])
-
-                if not features:
-                    break  # No more data on server
-
-                all_older = True
-                for f in features:
-                    fdate = f.get("properties", {}).get("FIREDATE", "")
-                    if fdate.startswith(d):
-                        matched.append(f)
-                        all_older = False
-                    elif fdate > d:
-                        # Feature is newer than target — haven't reached it yet
-                        all_older = False
-                    # else: feature is older than target date
-
-                total_scanned += len(features)
-
-                if all_older:
-                    # Every feature in this batch predates our target —
-                    # we've gone past it, no point fetching more
-                    break
-
-                if len(features) < batch_size:
-                    break  # Server returned fewer than requested = last page
-
-                offset += batch_size
-
-                # Safety cap: don't scan more than 50k features
-                if offset >= 50_000:
-                    logger.warning("  Hit 50k scan cap for date=%s", d)
-                    break
-
-            geojson = {
-                "type": "FeatureCollection",
-                "features": matched[:max_features],
-            }
-            n_batches = offset // batch_size + 1
-            logger.info(
-                "  Done: %d matches from %d scanned (%d batches of %d)",
-                len(matched),
-                total_scanned,
-                n_batches,
-                batch_size,
-            )
-            result["scan_info"] = {
-                "batches": n_batches,
-                "batch_size": batch_size,
-                "total_scanned": total_scanned,
-                "days_ago": days_ago,
-            }
-
         else:
-            # ── Direct fetch (pre-filtered layers or full season) ──
-            wfs_params = {
-                "SERVICE": "WFS",
-                "REQUEST": "GetFeature",
-                "TYPENAME": wfs_layer,
-                "VERSION": "1.1.0",
-                "OUTPUTFORMAT": "GML2",
-                "BBOX": bbox,
-                "SRSNAME": "EPSG:4326",
-                "MAXFEATURES": str(max_features),
-            }
-            resp = await _http_get(EFFIS_OWS, params=wfs_params)
-            geojson = _gml_to_geojson(resp.content)
-
-        features = geojson.get("features", [])
-        n_features = len(features)
-        result["total_features"] = n_features
-
-        # Extract per-fire bounding boxes with metadata (sorted by area,
-        # largest first). Each bbox is ready to pass to compute_metrics.
-        fires = []
-        for feat in features:
-            props = feat.get("properties", {})
-            geom = feat.get("geometry")
-            if not geom:
-                continue
-
-            try:
-                area_ha = float(props.get("AREA_HA", 0))
-            except (ValueError, TypeError):
-                area_ha = 0
-
-            all_lons, all_lats = [], []
-            stack = [geom.get("coordinates", [])]
-            while stack:
-                item = stack.pop()
-                if isinstance(item, (list, tuple)) and len(item) >= 2 and isinstance(item[0], (int, float)):
-                    all_lons.append(item[0])
-                    all_lats.append(item[1])
-                elif isinstance(item, (list, tuple)):
-                    stack.extend(item)
-
-            if not all_lons:
-                continue
-
-            rec = _bbox_record(_expand_bbox_km(
-                min(all_lons), min(all_lats), max(all_lons), max(all_lats),
-                buffer_km,
-            ))
-            rec.update({
-                "area_ha": area_ha,
-                "commune": props.get("COMMUNE", props.get("PROVINCE", "")),
-                "country": props.get("COUNTRY", ""),
-                "firedate": props.get("FIREDATE", ""),
-            })
-            fires.append(rec)
-
-        fires.sort(key=lambda f: f["area_ha"], reverse=True)
+            features, matched = await _wfs_ranked(query, limit)
+            result["data_source"] = "effis_wfs"
+        fires = _summarize_fires(features, buffer_km)
+        geojson = {"type": "FeatureCollection", "features": features}
+        result["matched_total"] = matched
+        result["total_features"] = len(fires)
+        result["truncated"] = matched > len(fires)
         result["buffer_km"] = buffer_km
         result["fires"] = fires
-
+        if result["truncated"]:
+            result["hint"] = (
+                "These are the largest matches, not a page of every fire. "
+                "matched_total is the full count. Use max_features=1 for the "
+                "single largest. Narrow with country, min_area_ha, land_cover, "
+                "or a shorter date."
+            )
+        elif matched == 0 and (query.province or query.commune):
+            result["hint"] = (
+                "No fire matched that province or commune. EFFIS stores the "
+                "local spelling, for example Ανατολική Αττική, not Attica. "
+                "For a place, call geocode_place and pass bbox."
+            )
+        logger.info(
+            "EFFIS burnt areas: source=%s date=%s matched=%s returned=%s",
+            result["data_source"],
+            query.date_label,
+            matched,
+            len(fires),
+        )
+    except ValueError as exc:
+        return [_text_block(_tool_error("invalid_filter", str(exc)))]
     except Exception as exc:
         result["geojson_error"] = str(exc)
+        logger.warning("EFFIS burnt areas failed: %s", exc)
 
-    filename = (
-        f"burnt_areas_{date_label}_{_bbox_hash8(bbox, str(max_features))}.geojson"
+    extra = json.dumps(
+        {"max_features": limit, "filters": query.public()},
+        sort_keys=True,
+        default=str,
     )
+    filename = f"burnt_areas_{query.date_label}_{_bbox_hash8(bbox, extra)}.geojson"
+    if result.get("geojson_error"):
+        geojson = None
     return _burnt_area_blocks(result, geojson, filename)
 
 
