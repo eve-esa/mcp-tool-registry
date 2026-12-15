@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import runpy
 import sys
 from pathlib import Path
 
@@ -115,7 +116,12 @@ def test_csv_attached_by_launcher(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize(
     ("body", "error"),
-    [(b"<html>not a CSV</html>", "invalid CSV"), (b"\xff", "invalid CSV"), (b"x" * 51, "attachment limit")],
+    [
+        (b"", "invalid CSV"),
+        (b"<html>not a CSV</html>", "invalid CSV"),
+        (b"\xff", "invalid CSV"),
+        (b"x" * 51, "attachment limit"),
+    ],
 )
 def test_csv_rejects_invalid_or_oversized_download(monkeypatch, body, error):
     monkeypatch.setattr(server, "MAX_FILE_BYTES", 50)
@@ -133,6 +139,113 @@ def test_csv_rejects_unexpected_url(monkeypatch):
     mock_http(monkeypatch, lambda request: httpx.Response(200, json={"csv_url": IMAGE_URL}))
     with pytest.raises(RuntimeError, match="unexpected csv URL"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv"))
+
+
+@pytest.mark.parametrize("method", ["plot", "csv"])
+@pytest.mark.parametrize(
+    "response",
+    [httpx.Response(200, content=b"not json"), httpx.Response(200, json=[]), httpx.Response(200, json={})],
+    ids=["malformed-json", "wrong-shape", "missing-url"],
+)
+def test_invalid_api_response(monkeypatch, method, response):
+    mock_http(monkeypatch, lambda request: response)
+    label = "image" if method == "plot" else "csv"
+    with pytest.raises(RuntimeError, match=f"no valid {label} URL"):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method))
+
+
+@pytest.mark.parametrize("method", ["plot", "csv"])
+@pytest.mark.parametrize("url", [None, 42, ["https://example.com"]])
+def test_api_url_must_be_a_string(monkeypatch, method, url):
+    key = "image_url" if method == "plot" else "csv_url"
+    label = "image" if method == "plot" else "csv"
+    mock_http(monkeypatch, lambda request: httpx.Response(200, json={key: url}))
+    with pytest.raises(RuntimeError, match=f"invalid {label} URL"):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        IMAGE_URL.replace("https://", "http://"),
+        IMAGE_URL.replace("storage.googleapis.com", "example.com"),
+        IMAGE_URL.replace("storage.googleapis.com", "user@storage.googleapis.com"),
+        IMAGE_URL.replace("cryosat-companion-data", "another-bucket"),
+        IMAGE_URL + "?redirect=example.com",
+        IMAGE_URL + "#fragment",
+    ],
+    ids=["http", "host", "credentials", "bucket", "query", "fragment"],
+)
+def test_untrusted_image_urls_are_not_downloaded(monkeypatch, url):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, json={"image_url": url})
+
+    mock_http(monkeypatch, handler)
+    with pytest.raises(RuntimeError, match="unexpected image URL"):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("status", [400, 422, 500])
+def test_api_http_error_is_reported(monkeypatch, status):
+    mock_http(monkeypatch, lambda request: httpx.Response(status, json={"detail": "upstream failure"}))
+    with pytest.raises(RuntimeError, match=f"HTTP {status}.*upstream failure"):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+
+
+@pytest.mark.parametrize("step", ["request", "download"])
+def test_network_failure_is_not_hidden(monkeypatch, step):
+    def handler(request):
+        if step == "request" or request.method == "GET":
+            raise httpx.ConnectError("network unavailable", request=request)
+        return httpx.Response(200, json={"image_url": IMAGE_URL})
+
+    mock_http(monkeypatch, handler)
+    with pytest.raises(httpx.ConnectError, match="network unavailable"):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+
+
+@pytest.mark.parametrize("step", ["request", "download"])
+@pytest.mark.parametrize("status", [302, 404, 500])
+def test_redirect_or_download_http_failure_is_not_hidden(monkeypatch, step, status):
+    def handler(request):
+        if (step == "request" and request.method == "POST") or (step == "download" and request.method == "GET"):
+            return httpx.Response(status, headers={"location": "https://example.com"})
+        return httpx.Response(200, json={"image_url": IMAGE_URL})
+
+    mock_http(monkeypatch, handler)
+    error = httpx.HTTPStatusError if step == "download" or status == 302 else RuntimeError
+    with pytest.raises(error):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+
+
+@pytest.mark.parametrize(
+    ("method", "url", "content", "key", "mime"),
+    [("plot", IMAGE_URL, PNG, "image", "image/png"), ("csv", CSV_URL, CSV, "csv", "text/csv")],
+)
+def test_size_boundary_and_output_metadata(monkeypatch, tmp_path, method, url, content, key, mime):
+    monkeypatch.setattr(server, "MAX_FILE_BYTES", len(content))
+    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    mock_http(
+        monkeypatch,
+        lambda request: httpx.Response(200, json={f"{key}_url": url})
+        if request.method == "POST"
+        else httpx.Response(200, content=content),
+    )
+    result = json.loads(asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method)))
+    path = Path(result[key]["path"])
+    assert path.is_absolute()
+    assert path.parent == tmp_path / "eolis_elevation_change"
+    assert path.read_bytes() == content
+    assert result[key] == {"name": path.name, "path": str(path), "mime_type": mime, "bytes": len(content)}
+
+
+def test_invalid_method_fails_before_network_request():
+    with pytest.raises(ValueError, match="Method must be"):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="invalid"))
 
 
 @pytest.mark.parametrize(
@@ -162,13 +275,52 @@ def test_invalid_or_oversized_image_is_rejected(monkeypatch, body):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
 
 
-def test_tool_rejects_out_of_range_percentiles():
+@pytest.mark.parametrize("percentile", [-1, 101, float("inf"), float("nan")])
+def test_tool_rejects_out_of_range_percentiles(percentile):
     async def run():
         async with Client(server.mcp) as client:
-            await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "percentiles": [101]})
+            await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "percentiles": [percentile]})
 
-    with pytest.raises(ToolError, match="100"):
+    with pytest.raises(ToolError):
         asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"custom_polygon": POLYGON, "method": "xml"},
+        {"custom_polygon": {"type": "Point", "coordinates": [0, 0]}},
+        {"custom_polygon": {"type": "Polygon", "coordinates": "invalid"}},
+    ],
+    ids=["invalid-method", "unsupported-geometry", "invalid-coordinates"],
+)
+def test_tool_rejects_invalid_arguments(arguments):
+    async def run():
+        async with Client(server.mcp) as client:
+            await client.call_tool("elevation_change", arguments)
+
+    with pytest.raises(ToolError):
+        asyncio.run(run())
+
+
+def test_tool_accepts_percentile_bounds(monkeypatch, tmp_path):
+    payloads = []
+
+    def handler(request):
+        if request.method == "POST":
+            payloads.append(json.loads(request.content))
+            return httpx.Response(200, json={"image_url": IMAGE_URL})
+        return httpx.Response(200, content=PNG)
+
+    mock_http(monkeypatch, handler)
+    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+
+    async def run():
+        async with Client(server.mcp) as client:
+            await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "percentiles": [0, 100]})
+
+    asyncio.run(run())
+    assert payloads == [{"custom_polygon": POLYGON, "percentiles": [0, 100]}]
 
 
 @pytest.mark.parametrize(
@@ -184,3 +336,11 @@ def test_cli_transport(monkeypatch, arguments, expected):
     monkeypatch.setattr(server.mcp, "run", lambda **kwargs: calls.append(kwargs))
     server.main()
     assert calls == [expected]
+
+
+def test_cli_help(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["server.py", "--help"])
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(SERVER_DIR / "server.py"), run_name="__main__")
+    assert exc.value.code == 0
+    assert "--transport {stdio,streamable-http}" in capsys.readouterr().out
