@@ -6,13 +6,14 @@ elevation-change data from CryoSat-2 CryoTEMPO-EOLIS and/or ICESat-2 ATL15
 within a user-defined WGS84 polygon, producing plots and optional CSV outputs
 of elevation change through time.
 
-This MCP server currently exposes CryoTEMPO-EOLIS plots only; ATL15 and CSV
-outputs are not available through the tool. Coverage is limited to the
-gridded product's available regions.
+This MCP server exposes CryoTEMPO-EOLIS plots and CSV data; ATL15 is not
+available through the tool. Coverage is limited to the gridded product's
+available regions.
 
 `elevation_change` accepts a GeoJSON `Polygon` or `MultiPolygon` geometry in
 WGS84 longitude/latitude order, with closed rings. Optionally supply
-`percentiles` (0–100) to plot alongside the mean. For example:
+`percentiles` (0–100) to include alongside the mean. Set `method` to `plot`
+(the default) or `csv` to choose the output. For example:
 
 ```json
 {
@@ -20,11 +21,13 @@ WGS84 longitude/latitude order, with closed rings. Optionally supply
     "type": "Polygon",
     "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]]
   },
-  "percentiles": [25, 50, 75]
+  "percentiles": [25, 50, 75],
+  "method": "csv"
 }
 ```
 
-Omit `percentiles` to plot the mean only.
+Omit `percentiles` to return the mean only. The launcher attaches the PNG or
+CSV to the MCP response.
 
 ## Earthwave's API
 

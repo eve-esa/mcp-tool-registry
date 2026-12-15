@@ -1,8 +1,10 @@
-"""EOLIS elevation-change plot MCP server."""
+"""EOLIS elevation-change MCP server."""
 
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import re
 import tempfile
@@ -14,8 +16,8 @@ import httpx
 from fastmcp import FastMCP
 from pydantic import BaseModel, Field
 
-PLOT_URL = "https://production---ew-online-processing-hnpxycbaha-ew.a.run.app/companion/elevation_change/plot"
-MAX_IMAGE_BYTES = 25 * 1024 * 1024
+API_URL = "https://production---ew-online-processing-hnpxycbaha-ew.a.run.app/companion/elevation_change"
+MAX_FILE_BYTES = 25 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 mcp = FastMCP("EOLIS Elevation Change")
@@ -35,8 +37,9 @@ class MultiPolygon(BaseModel):
 async def elevation_change(
     custom_polygon: Polygon | MultiPolygon,
     percentiles: list[Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]] | None = None,
+    method: Literal["plot", "csv"] = "plot",
 ) -> str:
-    """Plot CryoSat elevation change over time and the selected region.
+    """Get CryoSat elevation change over time for the selected region.
 
     Uses Earthwave's API with its default EOLIS dataset and processing settings.
     Data is only available in areas covered by the CryoTEMPO-EOLIS gridded
@@ -49,57 +52,73 @@ async def elevation_change(
         latitude order. Polygon rings must be closed. This is a geometry, not
         a GeoJSON Feature or a bounding box.
     percentiles : list[float] | None
-        Optional percentiles from 0 to 100 to plot alongside the mean.
+        Optional percentiles from 0 to 100 to include alongside the mean.
+    method : Literal["plot", "csv"]
+        Return a PNG plot (default) or CSV time-series data.
 
     Returns
     -------
     str
-        JSON describing the generated PNG. The EVE launcher attaches the image.
+        JSON describing the generated file. The EVE launcher attaches it.
     """
+    if method not in ("plot", "csv"):
+        raise ValueError("Method must be 'plot' or 'csv'.")
+    label = "image" if method == "plot" else "csv"
+    extension = "png" if method == "plot" else "csv"
+    mime_type = "image/png" if method == "plot" else "text/csv"
     payload = {"custom_polygon": custom_polygon.model_dump()}
     if percentiles is not None:
         payload["percentiles"] = percentiles
 
     async with httpx.AsyncClient(timeout=180.0, follow_redirects=False) as client:
-        response = await client.post(PLOT_URL, json=payload)
+        response = await client.post(f"{API_URL}/{method}", json=payload)
         if response.is_error:
             raise RuntimeError(
                 f"Elevation processing failed (HTTP {response.status_code}): {response.text[:1000]}"
             )
         response.raise_for_status()
         try:
-            image_url = response.json()["image_url"]
+            file_url = response.json()[f"{label}_url"]
         except (ValueError, KeyError, TypeError) as exc:
-            raise RuntimeError("Elevation processing returned no valid image URL.") from exc
+            raise RuntimeError(f"Elevation processing returned no valid {label} URL.") from exc
 
-        if not isinstance(image_url, str):
-            raise RuntimeError("Elevation processing returned an invalid image URL.")
-        url = urlsplit(image_url)
+        if not isinstance(file_url, str):
+            raise RuntimeError(f"Elevation processing returned an invalid {label} URL.")
+        url = urlsplit(file_url)
         if (
             url.scheme != "https"
             or url.netloc != "storage.googleapis.com"
-            or not re.fullmatch(r"/cryosat-companion-data/[0-9a-f-]{36}\.png", url.path)
+            or not re.fullmatch(rf"/cryosat-companion-data/[0-9a-f-]{{36}}\.{extension}", url.path)
             or url.query
             or url.fragment
         ):
-            raise RuntimeError("Elevation processing returned an unexpected image URL.")
+            raise RuntimeError(f"Elevation processing returned an unexpected {label} URL.")
 
-        image = bytearray()
-        async with client.stream("GET", image_url) as image_response:
-            image_response.raise_for_status()
-            async for chunk in image_response.aiter_bytes():
-                image.extend(chunk)
-                if len(image) > MAX_IMAGE_BYTES:
-                    raise RuntimeError("The elevation image exceeds the 25 MiB attachment limit.")
-        if not image.startswith(PNG_SIGNATURE):
+        data = bytearray()
+        async with client.stream("GET", file_url) as file_response:
+            file_response.raise_for_status()
+            async for chunk in file_response.aiter_bytes():
+                data.extend(chunk)
+                if len(data) > MAX_FILE_BYTES:
+                    raise RuntimeError(f"The elevation {label} exceeds the 25 MiB attachment limit.")
+        if method == "plot" and not data.startswith(PNG_SIGNATURE):
             raise RuntimeError("The elevation service returned an invalid PNG image.")
+        if method == "csv":
+            try:
+                header = next(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+            except (UnicodeDecodeError, csv.Error, StopIteration) as exc:
+                raise RuntimeError("The elevation service returned an invalid CSV file.") from exc
+            if not {"time", "time_series_data"}.issubset(header):
+                raise RuntimeError("The elevation service returned an invalid CSV file.")
 
     output_dir = Path(tempfile.gettempdir()) / "eolis_elevation_change"
     output_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(prefix="elevation_change_", suffix=".png", dir=output_dir, delete=False) as output:
-        output.write(image)
+    with tempfile.NamedTemporaryFile(
+        prefix="elevation_change_", suffix=f".{extension}", dir=output_dir, delete=False
+    ) as output:
+        output.write(data)
         path = Path(output.name).resolve()
-    return json.dumps({"image": {"name": path.name, "path": str(path), "mime_type": "image/png", "bytes": len(image)}})
+    return json.dumps({label: {"name": path.name, "path": str(path), "mime_type": mime_type, "bytes": len(data)}})
 
 
 def main() -> None:
