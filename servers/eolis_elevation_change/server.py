@@ -42,6 +42,65 @@ class OutlierRemoval(BaseModel):
     is_coverage_used: bool = Field(description="Whether to use coverage data in outlier removal.")
 
 
+async def _download_file(
+    client: httpx.AsyncClient, file_url: object, method: Literal["plot", "csv"]
+) -> bytearray:
+    label = "image" if method == "plot" else "csv"
+    extension = "png" if method == "plot" else "csv"
+    if not isinstance(file_url, str):
+        raise RuntimeError(f"Elevation processing returned an invalid {label} URL.")
+    url = urlsplit(file_url)
+    if (
+        url.scheme != "https"
+        or url.netloc != "storage.googleapis.com"
+        or not re.fullmatch(rf"/cryosat-companion-data/[0-9a-f-]{{36}}\.{extension}", url.path)
+        or url.query
+        or url.fragment
+    ):
+        raise RuntimeError(f"Elevation processing returned an unexpected {label} URL.")
+
+    data = bytearray()
+    async with client.stream("GET", file_url) as file_response:
+        file_response.raise_for_status()
+        async for chunk in file_response.aiter_bytes():
+            data.extend(chunk)
+            if len(data) > MAX_FILE_BYTES:
+                raise RuntimeError(f"The elevation {label} exceeds the 25 MiB attachment limit.")
+    if method == "plot" and not data.startswith(PNG_SIGNATURE):
+        raise RuntimeError("The elevation service returned an invalid PNG image.")
+    if method == "csv":
+        try:
+            header = next(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+        except (UnicodeDecodeError, csv.Error, StopIteration) as exc:
+            raise RuntimeError("The elevation service returned an invalid CSV file.") from exc
+        if not {"time", "time_series_data"}.issubset(header):
+            raise RuntimeError("The elevation service returned an invalid CSV file.")
+    return data
+
+
+def _write_attachments(
+    files: list[bytearray], datasets: list[Literal["EOLIS", "ATL15"]], method: Literal["plot", "csv"]
+) -> str:
+    label = "image" if method == "plot" else "csv"
+    extension = "png" if method == "plot" else "csv"
+    mime_type = "image/png" if method == "plot" else "text/csv"
+    output_dir = Path(tempfile.gettempdir()) / "eolis_elevation_change"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    attachments = []
+    for index, data in enumerate(files):
+        prefix = f"elevation_change_{datasets[index]}_" if method == "csv" else "elevation_change_"
+        with tempfile.NamedTemporaryFile(prefix=prefix, suffix=f".{extension}", dir=output_dir, delete=False) as output:
+            output.write(data)
+            path = Path(output.name).resolve()
+        attachment = {"name": path.name, "path": str(path), "mime_type": mime_type, "bytes": len(data)}
+        if method == "csv" and len(datasets) > 1:
+            attachment["dataset"] = datasets[index]
+        attachments.append(attachment)
+    if len(attachments) == 1:
+        return json.dumps({label: attachments[0]})
+    return json.dumps({"csvs": attachments})
+
+
 @mcp.tool()
 async def elevation_change(
     custom_polygon: Polygon | MultiPolygon,
@@ -50,10 +109,10 @@ async def elevation_change(
     dataset_names: list[Literal["EOLIS", "ATL15"]] | None = None,
     outlier_removal: OutlierRemoval | None = None,
 ) -> str:
-    """Get ice surface elevation change over time for the selected region.
+    """Get ice surface elevation change over time for the selected area.
 
     Uses Earthwave's API and defaults to CryoTEMPO-EOLIS. Data is only
-    available in areas covered by the selected gridded products.
+    available in areas covered by the gridded product.
 
     Parameters
     ----------
@@ -82,10 +141,8 @@ async def elevation_change(
         or len(set(dataset_names)) != len(dataset_names)
     ):
         raise ValueError("Dataset names must be distinct and selected from EOLIS and ATL15.")
-    datasets = dataset_names or ["EOLIS"]
+    datasets: list[Literal["EOLIS", "ATL15"]] = dataset_names or ["EOLIS"]
     label = "image" if method == "plot" else "csv"
-    extension = "png" if method == "plot" else "csv"
-    mime_type = "image/png" if method == "plot" else "text/csv"
     payload = {"custom_polygon": custom_polygon.model_dump()}
     if percentiles is not None:
         payload["percentiles"] = percentiles
@@ -110,53 +167,9 @@ async def elevation_change(
         expected_count = len(datasets) if method == "csv" else 1
         if not isinstance(urls, list) or len(urls) != expected_count:
             raise RuntimeError(f"Elevation processing returned an unexpected number of {label} URLs.")
-        files = []
-        for file_url in urls:
-            if not isinstance(file_url, str):
-                raise RuntimeError(f"Elevation processing returned an invalid {label} URL.")
-            url = urlsplit(file_url)
-            if (
-                url.scheme != "https"
-                or url.netloc != "storage.googleapis.com"
-                or not re.fullmatch(rf"/cryosat-companion-data/[0-9a-f-]{{36}}\.{extension}", url.path)
-                or url.query
-                or url.fragment
-            ):
-                raise RuntimeError(f"Elevation processing returned an unexpected {label} URL.")
+        files = [await _download_file(client, file_url, method) for file_url in urls]
 
-            data = bytearray()
-            async with client.stream("GET", file_url) as file_response:
-                file_response.raise_for_status()
-                async for chunk in file_response.aiter_bytes():
-                    data.extend(chunk)
-                    if len(data) > MAX_FILE_BYTES:
-                        raise RuntimeError(f"The elevation {label} exceeds the 25 MiB attachment limit.")
-            if method == "plot" and not data.startswith(PNG_SIGNATURE):
-                raise RuntimeError("The elevation service returned an invalid PNG image.")
-            if method == "csv":
-                try:
-                    header = next(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
-                except (UnicodeDecodeError, csv.Error, StopIteration) as exc:
-                    raise RuntimeError("The elevation service returned an invalid CSV file.") from exc
-                if not {"time", "time_series_data"}.issubset(header):
-                    raise RuntimeError("The elevation service returned an invalid CSV file.")
-            files.append(data)
-
-    output_dir = Path(tempfile.gettempdir()) / "eolis_elevation_change"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    attachments = []
-    for index, data in enumerate(files):
-        prefix = f"elevation_change_{datasets[index]}_" if method == "csv" else "elevation_change_"
-        with tempfile.NamedTemporaryFile(prefix=prefix, suffix=f".{extension}", dir=output_dir, delete=False) as output:
-            output.write(data)
-            path = Path(output.name).resolve()
-        attachment = {"name": path.name, "path": str(path), "mime_type": mime_type, "bytes": len(data)}
-        if method == "csv" and len(datasets) > 1:
-            attachment["dataset"] = datasets[index]
-        attachments.append(attachment)
-    if len(attachments) == 1:
-        return json.dumps({label: attachments[0]})
-    return json.dumps({"csvs": attachments})
+    return _write_attachments(files, datasets, method)
 
 
 def main() -> None:
