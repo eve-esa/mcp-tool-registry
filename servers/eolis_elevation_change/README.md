@@ -83,6 +83,12 @@ both and defaults to `EOLIS`; `percentiles` and `outlier_removal` are optional.
 When using outlier removal, provide all four fields shown above. The numerical
 values are examples, not defaults.
 
+## Manual integration test
+
+With the server requirements installed, Docker running and internet access,
+run `python -m servers.eolis_elevation_change.integration_check` from the
+repository root. This builds a temporary image and calls the live API.
+
 <!-- BEGIN GENERATED CITATION: edit CITATION.cff, then run `python scripts/citation.py servers/<name>` -->
 
 ## Authors
