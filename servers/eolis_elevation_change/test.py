@@ -6,6 +6,7 @@ import json
 import runpy
 import sys
 from pathlib import Path
+from typing import Literal, TypedDict
 
 import httpx
 import pytest
@@ -27,7 +28,14 @@ PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT9sAAAAASUVORK5CYII="
 )
 CSV = b"time_series_data,percentile_50.0,time\n1.25,1.3,2020-01-01\n"
-POLYGON = {
+
+
+class PolygonData(TypedDict):
+    type: Literal["Polygon"]
+    coordinates: list[list[list[float]]]
+
+
+POLYGON: PolygonData = {
     "type": "Polygon",
     "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]],
 }
@@ -326,7 +334,7 @@ def test_size_boundary_and_output_metadata(monkeypatch, tmp_path, method, url, c
 
 def test_invalid_method_fails_before_network_request():
     with pytest.raises(ValueError, match="Method must be"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="invalid"))
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="invalid"))  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize(
