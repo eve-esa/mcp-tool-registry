@@ -34,7 +34,9 @@ class MultiPolygon(BaseModel):
 
 
 class OutlierRemoval(BaseModel):
-    iqr_scale_factor: Annotated[float, Field(allow_inf_nan=False, description="IQR scale factor for outlier detection.")]
+    iqr_scale_factor: Annotated[
+        float, Field(allow_inf_nan=False, description="IQR scale factor for outlier detection.")
+    ]
     seasonal_interval_days: Annotated[float, Field(allow_inf_nan=False, description="Seasonal interval in days.")]
     moving_average_window_duration_days: Annotated[
         float, Field(allow_inf_nan=False, description="Moving average window duration in days.")
@@ -42,9 +44,7 @@ class OutlierRemoval(BaseModel):
     is_coverage_used: bool = Field(description="Whether to use coverage data in outlier removal.")
 
 
-async def _download_file(
-    client: httpx.AsyncClient, file_url: object, method: Literal["plot", "csv"]
-) -> bytearray:
+async def _download_file(client: httpx.AsyncClient, file_url: object, method: Literal["plot", "csv"]) -> bytearray:
     label = "image" if method == "plot" else "csv"
     extension = "png" if method == "plot" else "csv"
     if not isinstance(file_url, str):
@@ -137,8 +137,7 @@ async def elevation_change(
     if method not in ("plot", "csv"):
         raise ValueError("Method must be 'plot' or 'csv'.")
     if dataset_names and (
-        any(name not in ("EOLIS", "ATL15") for name in dataset_names)
-        or len(set(dataset_names)) != len(dataset_names)
+        any(name not in ("EOLIS", "ATL15") for name in dataset_names) or len(set(dataset_names)) != len(dataset_names)
     ):
         raise ValueError("Dataset names must be distinct and selected from EOLIS and ATL15.")
     datasets: list[Literal["EOLIS", "ATL15"]] = dataset_names or ["EOLIS"]
@@ -154,9 +153,7 @@ async def elevation_change(
     async with httpx.AsyncClient(timeout=180.0, follow_redirects=False) as client:
         response = await client.post(f"{API_URL}/{method}", json=payload)
         if response.is_error:
-            raise RuntimeError(
-                f"Elevation processing failed (HTTP {response.status_code}): {response.text[:1000]}"
-            )
+            raise RuntimeError(f"Elevation processing failed (HTTP {response.status_code}): {response.text[:1000]}")
         response.raise_for_status()
         try:
             result = response.json()

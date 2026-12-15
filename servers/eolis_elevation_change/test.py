@@ -24,9 +24,7 @@ import server  # noqa: E402
 IMAGE_URL = "https://storage.googleapis.com/cryosat-companion-data/1b47efe0-2c85-4870-af2a-323284f34c39.png"
 CSV_URL = "https://storage.googleapis.com/cryosat-companion-data/1b47efe0-2c85-4870-af2a-323284f34c39.csv"
 CSV_URL_2 = "https://storage.googleapis.com/cryosat-companion-data/2b47efe0-2c85-4870-af2a-323284f34c39.csv"
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT9sAAAAASUVORK5CYII="
-)
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT9sAAAAASUVORK5CYII=")
 CSV = b"time_series_data,percentile_50.0,time\n1.25,1.3,2020-01-01\n"
 
 
@@ -49,7 +47,9 @@ OUTLIERS = {
 
 def mock_http(monkeypatch, handler):
     client_class = httpx.AsyncClient
-    monkeypatch.setattr(server.httpx, "AsyncClient", lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs))
+    monkeypatch.setattr(
+        server.httpx, "AsyncClient", lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs)
+    )
 
 
 def test_plot_attached_by_launcher(monkeypatch, tmp_path):
@@ -67,9 +67,7 @@ def test_plot_attached_by_launcher(monkeypatch, tmp_path):
     async def run():
         server.mcp.add_middleware(OutputFilesMiddleware(server_dir=SERVER_DIR))
         async with Client(server.mcp) as client:
-            result = await client.call_tool(
-                "elevation_change", {"custom_polygon": POLYGON, "percentiles": [25, 75]}
-            )
+            result = await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "percentiles": [25, 75]})
         return result
 
     result = asyncio.run(run())
@@ -168,7 +166,9 @@ def test_dataset_and_outlier_options_through_mcp(monkeypatch, tmp_path, datasets
     else:
         files = [item.resource for item in result.content if item.type == "resource"]
         assert len(files) == len(datasets)
-        assert [base64.b64decode(file.blob) for file in files] == [bodies[url] for url in [CSV_URL, CSV_URL_2][:len(datasets)]]
+        assert [base64.b64decode(file.blob) for file in files] == [
+            bodies[url] for url in [CSV_URL, CSV_URL_2][: len(datasets)]
+        ]
         for dataset, file in zip(datasets, files, strict=True):
             assert f"elevation_change_{dataset}_" in str(file.uri)
         if len(datasets) > 1:
@@ -216,9 +216,11 @@ def test_csv_rejects_invalid_or_oversized_download(monkeypatch, body, error):
     monkeypatch.setattr(server, "MAX_FILE_BYTES", 50)
     mock_http(
         monkeypatch,
-        lambda request: httpx.Response(200, json={"csv_url": CSV_URL})
-        if request.method == "POST"
-        else httpx.Response(200, content=body),
+        lambda request: (
+            httpx.Response(200, json={"csv_url": CSV_URL})
+            if request.method == "POST"
+            else httpx.Response(200, content=body)
+        ),
     )
     with pytest.raises(RuntimeError, match=error):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv"))
@@ -320,9 +322,11 @@ def test_size_boundary_and_output_metadata(monkeypatch, tmp_path, method, url, c
     monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
     mock_http(
         monkeypatch,
-        lambda request: httpx.Response(200, json={f"{key}_url": url})
-        if request.method == "POST"
-        else httpx.Response(200, content=content),
+        lambda request: (
+            httpx.Response(200, json={f"{key}_url": url})
+            if request.method == "POST"
+            else httpx.Response(200, content=content)
+        ),
     )
     result = json.loads(asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method)))
     path = Path(result[key]["path"])
@@ -356,9 +360,11 @@ def test_invalid_or_oversized_image_is_rejected(monkeypatch, body):
     monkeypatch.setattr(server, "MAX_FILE_BYTES", 50)
     mock_http(
         monkeypatch,
-        lambda request: httpx.Response(200, json={"image_url": IMAGE_URL})
-        if request.method == "POST"
-        else httpx.Response(200, content=body),
+        lambda request: (
+            httpx.Response(200, json={"image_url": IMAGE_URL})
+            if request.method == "POST"
+            else httpx.Response(200, content=body)
+        ),
     )
     with pytest.raises(RuntimeError, match="invalid PNG|attachment limit"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
