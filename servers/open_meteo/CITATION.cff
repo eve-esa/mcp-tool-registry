@@ -1,0 +1,46 @@
+cff-version: 1.2.0
+message: If you use this MCP server, please cite it using the metadata from this file.
+type: software
+title: Open-Meteo MCP Server
+abstract: >-
+  MCP server for weather, climate, air quality, marine and flood data from the
+  free Open-Meteo APIs. It has 17 tools for forecasts, ERA5 history from 1940,
+  air quality, waves, river discharge, ensembles, seasonal outlooks and CMIP6
+  projections. The tool names and arguments follow the open-meteo-mcp server
+  by cmer81 and its contributors. The code is a Python rewrite on FastMCP.
+authors:
+  - name: cmer81 and the open-meteo-mcp contributors
+    website: https://github.com/cmer81/open-meteo-mcp
+  - given-names: Edward
+    family-names: Jeffrey
+    email: edward.jeffrey@imperativespace.com
+    affiliation: https://www.imperative.space/
+keywords:
+  - mcp
+  - weather
+  - climate
+  - open-meteo
+  - era5
+license: Apache-2.0
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/open_meteo
+references:
+  - type: software
+    title: Open-Meteo MCP Server
+    authors:
+      - name: cmer81 and the open-meteo-mcp contributors
+    version: 2.5.8
+    license: MIT
+    repository-code: https://github.com/cmer81/open-meteo-mcp
+    notes: >-
+      This server follows version 2.5.8 of that project in its tool names,
+      arguments, server instructions, cache lifetimes and 25,000-character
+      response limit. The code is a rewrite in Python.
+  - type: data
+    title: Open-Meteo
+    authors:
+      - name: Open-Meteo.com
+    url: https://open-meteo.com/
+    license: CC-BY-4.0
+    notes: >-
+      The data is licensed CC BY 4.0, which requires attribution. The free API
+      is for non-commercial use, up to 10,000 calls per day.

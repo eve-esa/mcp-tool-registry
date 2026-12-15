@@ -39,6 +39,7 @@ Anyone building EO agents can run these servers locally or contribute a new one.
 | [`eve_retrieval`](servers/eve_retrieval) | Retrieval over the EVE document collections | `retrieve` | EVE token |
 | [`gdacs`](servers/gdacs) | Current and past natural disasters worldwide (GDACS, UN / EC) | `search_gdacs_events` | none |
 | [`geocode`](servers/geocode) | Forward and reverse geocoding with OpenStreetMap Nominatim | `geocode_place`, `reverse_geocode_place` | none |
+| [`open_meteo`](servers/open_meteo) | Forecasts, ERA5 history from 1940, air quality, waves, river discharge and CMIP6 projections from Open-Meteo. Tool names follow [open-meteo-mcp](https://github.com/cmer81/open-meteo-mcp) | `geocoding`, `elevation`, `weather_forecast`, `weather_archive`, `air_quality`, `marine_weather`, `flood_forecast`, `ensemble_forecast`, `seasonal_forecast`, `climate_projection`, and 7 model-specific forecast tools | none |
 | [`serpapi`](servers/serpapi) | Web search through SerpAPI | `search_google` | SerpAPI key |
 | [`trallie`](servers/trallie) | Structured data extraction from documents with an LLM | `extract_data` | Groq API key |
 | [`dummy_image`](servers/dummy_image) | Sample PNG images, to test MCP image responses | `get_sample_image` | none |

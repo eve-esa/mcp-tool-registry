@@ -1,0 +1,4 @@
+# fastmcp is pinned like the other fastmcp servers (effis, orbitcast, name_in_satellite, climate_risk).
+fastmcp==4.1.8
+# openmeteo_client.py imports httpx. fastmcp 4 brings httpx2, not httpx, so it is listed here.
+httpx>=0.27.0
