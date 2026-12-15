@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: If you use this MCP server, please cite it using the metadata from this file.
+type: software
+title: EOLIS Elevation Change MCP Server
+abstract: >-
+  A time series tool for analysing ice surface elevation change over
+  glaciers, ice caps, and ice sheets. The service summarises gridded
+  elevation change data from CryoSat-2 CryoTEMPO-EOLIS and/or ICESat-2 ATL15
+  within a user-defined WGS84 polygon, producing plots and optional CSV outputs
+  of elevation change through time.
+authors:
+  - given-names: Matt
+    family-names: Walsh
+    affiliation: Earthwave
+keywords:
+  - mcp
+  - cryosat
+  - elevation change
+  
+license: Apache-2.0
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/eolis_elevation_change

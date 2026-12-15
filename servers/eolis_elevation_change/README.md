@@ -1,0 +1,81 @@
+# EOLIS Elevation Change MCP Server
+
+A time series tool for analysing ice surface elevation change over
+glaciers, ice caps, and ice sheets. The service summarises gridded
+elevation-change data from CryoSat-2 CryoTEMPO-EOLIS and/or ICESat-2 ATL15
+within a user-defined WGS84 polygon, producing plots and optional CSV outputs
+of elevation change through time.
+
+This MCP server currently exposes CryoTEMPO-EOLIS plots only; ATL15 and CSV
+outputs are not available through the tool. Coverage is limited to the
+gridded product's available regions.
+
+`elevation_change` accepts a GeoJSON `Polygon` or `MultiPolygon` geometry in
+WGS84 longitude/latitude order, with closed rings. Optionally supply
+`percentiles` (0–100) to plot alongside the mean. For example:
+
+```json
+{
+  "custom_polygon": {
+    "type": "Polygon",
+    "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]]
+  },
+  "percentiles": [25, 50, 75]
+}
+```
+
+Omit `percentiles` to plot the mean only.
+
+## Earthwave's API
+
+Earthwave's API supports options not yet exposed by this MCP server. Send a
+POST request to the endpoint below, choosing `plot` for a PNG or `csv` for
+time-series data:
+
+```text
+https://production---ew-online-processing-hnpxycbaha-ew.a.run.app/companion/elevation_change/{plot|csv}
+```
+
+For example, the following requests a plot for both datasets, with percentiles
+and outlier removal:
+
+```bash
+curl --fail-with-body --request POST \
+  'https://production---ew-online-processing-hnpxycbaha-ew.a.run.app/companion/elevation_change/plot' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "custom_polygon": {
+      "type": "Polygon",
+      "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]]
+    },
+    "dataset_names": ["EOLIS", "ATL15"],
+    "percentiles": [25, 50, 75],
+    "outlier_removal": {
+      "iqr_scale_factor": 1.5,
+      "seasonal_interval_days": 360,
+      "moving_average_window_duration_days": 30,
+      "is_coverage_used": true
+    }
+  }'
+```
+
+Use `/csv` instead of `/plot` with the same request body to request CSV
+outputs. The response contains an `image_url` for a plot, a `csv_url` for one
+dataset, or `csv_urls` for multiple datasets.
+
+`custom_polygon` is required. `dataset_names` accepts `EOLIS`, `ATL15`, or
+both and defaults to `EOLIS`; `percentiles` and `outlier_removal` are optional.
+When using outlier removal, provide all four fields shown above. The numerical
+values are examples, not defaults.
+
+<!-- BEGIN GENERATED CITATION: edit CITATION.cff, then run `python scripts/citation.py servers/<name>` -->
+
+## Authors
+
+- **Matt Walsh**, Earthwave
+
+## Citation
+
+Citation metadata lives in [`CITATION.cff`](CITATION.cff). Convert it to BibTeX or APA with [cffconvert](https://github.com/citation-file-format/cffconvert): `cffconvert -i CITATION.cff -f bibtex`.
+
+<!-- END GENERATED CITATION -->
