@@ -6,14 +6,14 @@ elevation-change data from CryoSat-2 CryoTEMPO-EOLIS and/or ICESat-2 ATL15
 within a user-defined WGS84 polygon, producing plots and optional CSV outputs
 of elevation change through time.
 
-This MCP server exposes CryoTEMPO-EOLIS plots and CSV data; ATL15 is not
-available through the tool. Coverage is limited to the gridded product's
-available regions.
+The MCP server supports plots and CSV data for EOLIS, ATL15, or both. Coverage
+is limited to the selected gridded products' available regions.
 
 `elevation_change` accepts a GeoJSON `Polygon` or `MultiPolygon` geometry in
 WGS84 longitude/latitude order, with closed rings. Optionally supply
 `percentiles` (0–100) to include alongside the mean. Set `method` to `plot`
-(the default) or `csv` to choose the output. For example:
+(the default) or `csv` to choose the output. `dataset_names` defaults to
+`["EOLIS"]`; select `["ATL15"]` or both datasets as needed. For example:
 
 ```json
 {
@@ -22,18 +22,30 @@ WGS84 longitude/latitude order, with closed rings. Optionally supply
     "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]]
   },
   "percentiles": [25, 50, 75],
-  "method": "csv"
+  "method": "csv",
+  "dataset_names": ["EOLIS", "ATL15"],
+  "outlier_removal": {
+    "iqr_scale_factor": 1.5,
+    "seasonal_interval_days": 360,
+    "moving_average_window_duration_days": 30,
+    "is_coverage_used": true
+  }
 }
 ```
 
 Omit `percentiles` to return the mean only. The launcher attaches the PNG or
-CSV to the MCP response.
+CSV to the MCP response. When both datasets are requested as CSV, a separate
+file is attached for each, labelled with its dataset. Outlier removal is
+optional; when provided, all four fields are required. The values above are
+examples, not defaults.
+
+When both datasets are plotted, the API may add a separately labelled ATL15
+series offset to align with EOLIS. CSV files contain the unaligned series.
 
 ## Earthwave's API
 
-Earthwave's API supports options not yet exposed by this MCP server. Send a
-POST request to the endpoint below, choosing `plot` for a PNG or `csv` for
-time-series data:
+To call Earthwave's API directly, send a POST request to the endpoint below,
+choosing `plot` for a PNG or `csv` for time-series data:
 
 ```text
 https://production---ew-online-processing-hnpxycbaha-ew.a.run.app/companion/elevation_change/{plot|csv}

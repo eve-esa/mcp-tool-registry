@@ -22,6 +22,7 @@ import server  # noqa: E402
 
 IMAGE_URL = "https://storage.googleapis.com/cryosat-companion-data/1b47efe0-2c85-4870-af2a-323284f34c39.png"
 CSV_URL = "https://storage.googleapis.com/cryosat-companion-data/1b47efe0-2c85-4870-af2a-323284f34c39.csv"
+CSV_URL_2 = "https://storage.googleapis.com/cryosat-companion-data/2b47efe0-2c85-4870-af2a-323284f34c39.csv"
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT9sAAAAASUVORK5CYII="
 )
@@ -29,6 +30,12 @@ CSV = b"time_series_data,percentile_50.0,time\n1.25,1.3,2020-01-01\n"
 POLYGON = {
     "type": "Polygon",
     "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]],
+}
+OUTLIERS = {
+    "iqr_scale_factor": 1.5,
+    "seasonal_interval_days": 360,
+    "moving_average_window_duration_days": 30,
+    "is_coverage_used": True,
 }
 
 
@@ -112,6 +119,80 @@ def test_csv_attached_by_launcher(monkeypatch, tmp_path):
     assert len(files) == 1
     assert files[0].mime_type == "text/csv"
     assert base64.b64decode(files[0].blob) == CSV
+
+
+@pytest.mark.parametrize("datasets", [["EOLIS"], ["ATL15"], ["EOLIS", "ATL15"], ["ATL15", "EOLIS"]])
+@pytest.mark.parametrize("method", ["plot", "csv"])
+def test_dataset_and_outlier_options_through_mcp(monkeypatch, tmp_path, datasets, method):
+    requests = []
+    bodies = {CSV_URL: CSV, CSV_URL_2: b"time_series_data,time\n2,2021-01-01\n"}
+
+    def handler(request):
+        requests.append(request)
+        if request.method == "POST":
+            if method == "plot":
+                return httpx.Response(200, json={"image_url": IMAGE_URL})
+            if len(datasets) == 1:
+                return httpx.Response(200, json={"csv_url": CSV_URL})
+            return httpx.Response(200, json={"csv_urls": [CSV_URL, CSV_URL_2]})
+        return httpx.Response(200, content=PNG if method == "plot" else bodies[str(request.url)])
+
+    mock_http(monkeypatch, handler)
+    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+
+    async def run():
+        if not any(isinstance(item, OutputFilesMiddleware) for item in server.mcp.middleware):
+            server.mcp.add_middleware(OutputFilesMiddleware(server_dir=SERVER_DIR))
+        async with Client(server.mcp) as client:
+            return await client.call_tool(
+                "elevation_change",
+                {"custom_polygon": POLYGON, "dataset_names": datasets, "method": method, "outlier_removal": OUTLIERS},
+            )
+
+    result = asyncio.run(run())
+    assert json.loads(requests[0].content) == {
+        "custom_polygon": POLYGON,
+        "dataset_names": datasets,
+        "outlier_removal": OUTLIERS,
+    }
+    if method == "plot":
+        assert [item.type for item in result.content].count("image") == 1
+    else:
+        files = [item.resource for item in result.content if item.type == "resource"]
+        assert len(files) == len(datasets)
+        assert [base64.b64decode(file.blob) for file in files] == [bodies[url] for url in [CSV_URL, CSV_URL_2][:len(datasets)]]
+        for dataset, file in zip(datasets, files, strict=True):
+            assert f"elevation_change_{dataset}_" in str(file.uri)
+        if len(datasets) > 1:
+            summary = next(json.loads(item.text) for item in result.content if item.type == "text")
+            assert [item["dataset"] for item in summary["csvs"]] == datasets
+
+
+@pytest.mark.parametrize("urls", [[], [CSV_URL], [CSV_URL, CSV_URL_2, CSV_URL], "not a list"])
+def test_multiple_csv_url_count_must_match_datasets(monkeypatch, urls):
+    mock_http(monkeypatch, lambda request: httpx.Response(200, json={"csv_urls": urls}))
+    with pytest.raises(RuntimeError, match="unexpected number of csv URLs"):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv", dataset_names=["EOLIS", "ATL15"]))
+
+
+@pytest.mark.parametrize("datasets", [["EOLIS", "EOLIS"], ["unknown"]])
+def test_invalid_dataset_selection_is_rejected(datasets):
+    with pytest.raises(ValueError, match="Dataset names"):
+        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), dataset_names=datasets))
+
+
+@pytest.mark.parametrize(
+    "outliers",
+    [{**OUTLIERS, "iqr_scale_factor": float("inf")}, {"iqr_scale_factor": 1.5}],
+    ids=["non-finite", "missing-fields"],
+)
+def test_invalid_outlier_settings_are_rejected(outliers):
+    async def run():
+        async with Client(server.mcp) as client:
+            await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "outlier_removal": outliers})
+
+    with pytest.raises(ToolError):
+        asyncio.run(run())
 
 
 @pytest.mark.parametrize(
