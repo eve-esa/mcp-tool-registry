@@ -1,4 +1,14 @@
-"""Manual Docker integration check against Earthwave's live API."""
+"""Exercise the Dockerized MCP server against Earthwave's live API.
+
+Run from the repository root with::
+
+    python -m servers.eolis_elevation_change.integration_check
+
+Requires Docker with Buildx, the server's Python dependencies, and internet
+access. The check builds a temporary image, starts a container on a local
+port, calls the real service, and removes the container and image afterward.
+It checks response structure and attachments, not scientific correctness.
+"""
 
 import asyncio
 import base64
@@ -38,12 +48,27 @@ OUTLIERS = {
 
 
 def _wait_for_server(url: str) -> None:
+    """Wait up to 60 seconds for the container's MCP endpoint.
+
+    Parameters
+    ----------
+    url : str
+        Local URL of the streamable HTTP MCP endpoint.
+
+    Raises
+    ------
+    RuntimeError
+        If the endpoint responds with an unexpected status.
+    TimeoutError
+        If the endpoint does not respond in time.
+    """
     for _ in range(60):
         try:
             response = httpx.get(url, timeout=1)
         except httpx.TransportError:
             time.sleep(1)
             continue
+        # A plain GET is not an MCP request; 405 indicates the endpoint is ready.
         if response.status_code != 405:
             raise RuntimeError(f"MCP endpoint returned unexpected HTTP {response.status_code}")
         return
@@ -51,6 +76,18 @@ def _wait_for_server(url: str) -> None:
 
 
 async def _check_server(url: str) -> None:
+    """Check tool discovery, live outputs and invalid inputs over MCP.
+
+    Exercises EOLIS and ATL15 separately and together, including plots,
+    CSVs, percentile and outlier options, and polygon geometry variants.
+    PNG signatures and CSV headers, rows, dataset labels and order are
+    checked; returned data values are not scientifically validated.
+
+    Parameters
+    ----------
+    url : str
+        Local URL of the streamable HTTP MCP endpoint.
+    """
     multipolygon = {"type": "MultiPolygon", "coordinates": [POLYGON["coordinates"]]}
     cases = [
         ("default EOLIS plot", {"custom_polygon": POLYGON}, []),
@@ -133,6 +170,7 @@ async def _check_server(url: str) -> None:
 
 
 def main() -> None:
+    """Build and run the server, perform the checks, and clean up Docker resources."""
     image = f"eolis-mcp-integration-{uuid4().hex}"
     subprocess.run(
         [
