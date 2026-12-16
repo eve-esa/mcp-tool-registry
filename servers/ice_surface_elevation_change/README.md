@@ -96,7 +96,16 @@ both and defaults to `EOLIS`; `percentiles` and `outlier_removal` are optional.
 When using outlier removal, provide all four fields shown above. The numerical
 values are examples, not defaults.
 
-## Manual integration test
+## Tests
+
+With pytest and the server requirements installed, run the offline tests from
+the repository root:
+
+```bash
+python -m pytest -q servers/ice_surface_elevation_change/test.py
+```
+
+### Manual integration test
 
 With the server requirements installed, Docker running and internet access,
 run `python -m servers.ice_surface_elevation_change.integration_check` from the
