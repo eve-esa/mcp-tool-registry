@@ -6,17 +6,16 @@ import argparse
 import csv
 import io
 import json
-import re
 import tempfile
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
 
 import httpx
 from fastmcp import FastMCP
 from pydantic import BaseModel, Field
 
 API_URL = "https://production---ew-online-processing-hnpxycbaha-ew.a.run.app/companion/elevation_change"
+# EVE's artifact size limit
 MAX_FILE_BYTES = 25 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -24,16 +23,22 @@ mcp = FastMCP("EOLIS Elevation Change")
 
 
 class Polygon(BaseModel):
+    """GeoJSON polygon geometry."""
+
     type: Literal["Polygon"]
     coordinates: list[list[list[float]]]
 
 
 class MultiPolygon(BaseModel):
+    """GeoJSON multipolygon geometry."""
+
     type: Literal["MultiPolygon"]
     coordinates: list[list[list[list[float]]]]
 
 
 class OutlierRemoval(BaseModel):
+    """Settings for the elevation service's outlier removal."""
+
     iqr_scale_factor: Annotated[
         float, Field(allow_inf_nan=False, description="IQR scale factor for outlier detection.")
     ]
@@ -44,20 +49,9 @@ class OutlierRemoval(BaseModel):
     is_coverage_used: bool = Field(description="Whether to use coverage data in outlier removal.")
 
 
-async def _download_file(client: httpx.AsyncClient, file_url: object, method: Literal["plot", "csv"]) -> bytearray:
+async def _download_file(client: httpx.AsyncClient, file_url: str, method: Literal["plot", "csv"]) -> bytearray:
+    """Download a size-limited PNG or CSV and validate its contents."""
     label = "image" if method == "plot" else "csv"
-    extension = "png" if method == "plot" else "csv"
-    if not isinstance(file_url, str):
-        raise RuntimeError(f"Elevation processing returned an invalid {label} URL.")
-    url = urlsplit(file_url)
-    if (
-        url.scheme != "https"
-        or url.netloc != "storage.googleapis.com"
-        or not re.fullmatch(rf"/cryosat-companion-data/[0-9a-f-]{{36}}\.{extension}", url.path)
-        or url.query
-        or url.fragment
-    ):
-        raise RuntimeError(f"Elevation processing returned an unexpected {label} URL.")
 
     data = bytearray()
     async with client.stream("GET", file_url) as file_response:
@@ -81,6 +75,7 @@ async def _download_file(client: httpx.AsyncClient, file_url: object, method: Li
 def _write_attachments(
     files: list[bytearray], datasets: list[Literal["EOLIS", "ATL15"]], method: Literal["plot", "csv"]
 ) -> str:
+    """Write downloaded files to temporary storage and return their JSON metadata."""
     label = "image" if method == "plot" else "csv"
     extension = "png" if method == "plot" else "csv"
     mime_type = "image/png" if method == "plot" else "text/csv"

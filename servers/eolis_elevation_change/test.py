@@ -243,12 +243,6 @@ def test_csv_rejects_invalid_or_oversized_download(monkeypatch, mock_http, body,
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv"))
 
 
-def test_csv_rejects_unexpected_url(mock_http):
-    mock_http(lambda request: httpx.Response(200, json={"csv_url": IMAGE_URL}))
-    with pytest.raises(RuntimeError, match="unexpected csv URL"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv"))
-
-
 @pytest.mark.parametrize("method", ["plot", "csv"])
 @pytest.mark.parametrize(
     "response",
@@ -262,39 +256,19 @@ def test_invalid_api_response(mock_http, method, response):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method))
 
 
-@pytest.mark.parametrize("method", ["plot", "csv"])
-@pytest.mark.parametrize("url", [None, 42, ["https://example.com"]])
-def test_api_url_must_be_a_string(mock_http, method, url):
-    key = "image_url" if method == "plot" else "csv_url"
-    label = "image" if method == "plot" else "csv"
-    mock_http(lambda request: httpx.Response(200, json={key: url}))
-    with pytest.raises(RuntimeError, match=f"invalid {label} URL"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method))
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        IMAGE_URL.replace("https://", "http://"),
-        IMAGE_URL.replace("storage.googleapis.com", "example.com"),
-        IMAGE_URL.replace("storage.googleapis.com", "user@storage.googleapis.com"),
-        IMAGE_URL.replace("cryosat-companion-data", "another-bucket"),
-        IMAGE_URL + "?redirect=example.com",
-        IMAGE_URL + "#fragment",
-    ],
-    ids=["http", "host", "credentials", "bucket", "query", "fragment"],
-)
-def test_untrusted_image_urls_are_not_downloaded(mock_http, url):
+@pytest.mark.parametrize("url", ["https://example.com/plots/result.png?version=1", IMAGE_URL])
+def test_image_download_accepts_service_url(mock_http, output_dir, url):
     requests = []
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(200, json={"image_url": url})
+        if request.method == "POST":
+            return httpx.Response(200, json={"image_url": url})
+        return httpx.Response(200, content=PNG)
 
     mock_http(handler)
-    with pytest.raises(RuntimeError, match="unexpected image URL"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
-    assert len(requests) == 1
+    asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+    assert str(requests[1].url) == url
 
 
 @pytest.mark.parametrize("status", [400, 422, 500])
@@ -361,7 +335,6 @@ def test_invalid_method_fails_before_network_request():
     [
         (httpx.Response(422, json={"detail": "invalid polygon"}), "invalid polygon"),
         (httpx.Response(200, json={}), "no valid image URL"),
-        (httpx.Response(200, json={"image_url": "https://example.com/image.png"}), "unexpected image URL"),
     ],
 )
 def test_service_errors_are_reported(mock_http, response, error):
