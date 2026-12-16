@@ -45,14 +45,32 @@ OUTLIERS = {
 }
 
 
-def mock_http(monkeypatch, handler):
+@pytest.fixture
+def mock_http(monkeypatch):
     client_class = httpx.AsyncClient
-    monkeypatch.setattr(
-        server.httpx, "AsyncClient", lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs)
-    )
+
+    def install(handler):
+        monkeypatch.setattr(
+            server.httpx, "AsyncClient", lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs)
+        )
+
+    return install
 
 
-def test_plot_attached_by_launcher(monkeypatch, tmp_path):
+@pytest.fixture
+def output_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    return tmp_path
+
+
+@pytest.fixture
+def mcp_client(monkeypatch):
+    monkeypatch.setattr(server.mcp, "middleware", list(server.mcp.middleware))
+    server.mcp.add_middleware(OutputFilesMiddleware(server_dir=SERVER_DIR))
+    return Client(server.mcp)
+
+
+def test_plot_attached_by_launcher(mock_http, output_dir, mcp_client):
     requests = []
 
     def handler(request):
@@ -61,12 +79,10 @@ def test_plot_attached_by_launcher(monkeypatch, tmp_path):
             return httpx.Response(200, json={"image_url": IMAGE_URL})
         return httpx.Response(200, content=PNG, headers={"content-type": "application/octet-stream"})
 
-    mock_http(monkeypatch, handler)
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    mock_http(handler)
 
     async def run():
-        server.mcp.add_middleware(OutputFilesMiddleware(server_dir=SERVER_DIR))
-        async with Client(server.mcp) as client:
+        async with mcp_client as client:
             result = await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "percentiles": [25, 75]})
         return result
 
@@ -80,7 +96,7 @@ def test_plot_attached_by_launcher(monkeypatch, tmp_path):
     assert base64.b64decode(images[0].data) == PNG
 
 
-def test_multipolygon_uses_service_defaults(monkeypatch, tmp_path):
+def test_multipolygon_uses_service_defaults(mock_http, output_dir):
     payloads = []
     geometry = {"type": "MultiPolygon", "coordinates": [POLYGON["coordinates"]]}
 
@@ -90,14 +106,13 @@ def test_multipolygon_uses_service_defaults(monkeypatch, tmp_path):
             return httpx.Response(200, json={"image_url": IMAGE_URL})
         return httpx.Response(200, content=PNG)
 
-    mock_http(monkeypatch, handler)
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    mock_http(handler)
     result = json.loads(asyncio.run(server.elevation_change(server.MultiPolygon(**geometry))))
     assert payloads == [{"custom_polygon": geometry}]
     assert Path(result["image"]["path"]).read_bytes() == PNG
 
 
-def test_csv_attached_by_launcher(monkeypatch, tmp_path):
+def test_csv_attached_by_launcher(mock_http, output_dir, mcp_client):
     requests = []
 
     def handler(request):
@@ -106,13 +121,10 @@ def test_csv_attached_by_launcher(monkeypatch, tmp_path):
             return httpx.Response(200, json={"csv_url": CSV_URL})
         return httpx.Response(200, content=CSV)
 
-    mock_http(monkeypatch, handler)
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    mock_http(handler)
 
     async def run():
-        if not any(isinstance(item, OutputFilesMiddleware) for item in server.mcp.middleware):
-            server.mcp.add_middleware(OutputFilesMiddleware(server_dir=SERVER_DIR))
-        async with Client(server.mcp) as client:
+        async with mcp_client as client:
             return await client.call_tool(
                 "elevation_change", {"custom_polygon": POLYGON, "percentiles": [50], "method": "csv"}
             )
@@ -129,7 +141,7 @@ def test_csv_attached_by_launcher(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("datasets", [["EOLIS"], ["ATL15"], ["EOLIS", "ATL15"], ["ATL15", "EOLIS"]])
 @pytest.mark.parametrize("method", ["plot", "csv"])
-def test_dataset_and_outlier_options_through_mcp(monkeypatch, tmp_path, datasets, method):
+def test_dataset_and_outlier_options_through_mcp(mock_http, output_dir, mcp_client, datasets, method):
     requests = []
     bodies = {CSV_URL: CSV, CSV_URL_2: b"time_series_data,time\n2,2021-01-01\n"}
 
@@ -143,13 +155,10 @@ def test_dataset_and_outlier_options_through_mcp(monkeypatch, tmp_path, datasets
             return httpx.Response(200, json={"csv_urls": [CSV_URL, CSV_URL_2]})
         return httpx.Response(200, content=PNG if method == "plot" else bodies[str(request.url)])
 
-    mock_http(monkeypatch, handler)
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    mock_http(handler)
 
     async def run():
-        if not any(isinstance(item, OutputFilesMiddleware) for item in server.mcp.middleware):
-            server.mcp.add_middleware(OutputFilesMiddleware(server_dir=SERVER_DIR))
-        async with Client(server.mcp) as client:
+        async with mcp_client as client:
             return await client.call_tool(
                 "elevation_change",
                 {"custom_polygon": POLYGON, "dataset_names": datasets, "method": method, "outlier_removal": OUTLIERS},
@@ -177,8 +186,8 @@ def test_dataset_and_outlier_options_through_mcp(monkeypatch, tmp_path, datasets
 
 
 @pytest.mark.parametrize("urls", [[], [CSV_URL], [CSV_URL, CSV_URL_2, CSV_URL], "not a list"])
-def test_multiple_csv_url_count_must_match_datasets(monkeypatch, urls):
-    mock_http(monkeypatch, lambda request: httpx.Response(200, json={"csv_urls": urls}))
+def test_multiple_csv_url_count_must_match_datasets(mock_http, urls):
+    mock_http(lambda request: httpx.Response(200, json={"csv_urls": urls}))
     with pytest.raises(RuntimeError, match="unexpected number of csv URLs"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv", dataset_names=["EOLIS", "ATL15"]))
 
@@ -212,10 +221,9 @@ def test_invalid_outlier_settings_are_rejected(outliers):
         (b"x" * 51, "attachment limit"),
     ],
 )
-def test_csv_rejects_invalid_or_oversized_download(monkeypatch, body, error):
+def test_csv_rejects_invalid_or_oversized_download(monkeypatch, mock_http, body, error):
     monkeypatch.setattr(server, "MAX_FILE_BYTES", 50)
     mock_http(
-        monkeypatch,
         lambda request: (
             httpx.Response(200, json={"csv_url": CSV_URL})
             if request.method == "POST"
@@ -226,8 +234,8 @@ def test_csv_rejects_invalid_or_oversized_download(monkeypatch, body, error):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv"))
 
 
-def test_csv_rejects_unexpected_url(monkeypatch):
-    mock_http(monkeypatch, lambda request: httpx.Response(200, json={"csv_url": IMAGE_URL}))
+def test_csv_rejects_unexpected_url(mock_http):
+    mock_http(lambda request: httpx.Response(200, json={"csv_url": IMAGE_URL}))
     with pytest.raises(RuntimeError, match="unexpected csv URL"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv"))
 
@@ -238,8 +246,8 @@ def test_csv_rejects_unexpected_url(monkeypatch):
     [httpx.Response(200, content=b"not json"), httpx.Response(200, json=[]), httpx.Response(200, json={})],
     ids=["malformed-json", "wrong-shape", "missing-url"],
 )
-def test_invalid_api_response(monkeypatch, method, response):
-    mock_http(monkeypatch, lambda request: response)
+def test_invalid_api_response(mock_http, method, response):
+    mock_http(lambda request: response)
     label = "image" if method == "plot" else "csv"
     with pytest.raises(RuntimeError, match=f"no valid {label} URL"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method))
@@ -247,10 +255,10 @@ def test_invalid_api_response(monkeypatch, method, response):
 
 @pytest.mark.parametrize("method", ["plot", "csv"])
 @pytest.mark.parametrize("url", [None, 42, ["https://example.com"]])
-def test_api_url_must_be_a_string(monkeypatch, method, url):
+def test_api_url_must_be_a_string(mock_http, method, url):
     key = "image_url" if method == "plot" else "csv_url"
     label = "image" if method == "plot" else "csv"
-    mock_http(monkeypatch, lambda request: httpx.Response(200, json={key: url}))
+    mock_http(lambda request: httpx.Response(200, json={key: url}))
     with pytest.raises(RuntimeError, match=f"invalid {label} URL"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method))
 
@@ -267,47 +275,47 @@ def test_api_url_must_be_a_string(monkeypatch, method, url):
     ],
     ids=["http", "host", "credentials", "bucket", "query", "fragment"],
 )
-def test_untrusted_image_urls_are_not_downloaded(monkeypatch, url):
+def test_untrusted_image_urls_are_not_downloaded(mock_http, url):
     requests = []
 
     def handler(request):
         requests.append(request)
         return httpx.Response(200, json={"image_url": url})
 
-    mock_http(monkeypatch, handler)
+    mock_http(handler)
     with pytest.raises(RuntimeError, match="unexpected image URL"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
     assert len(requests) == 1
 
 
 @pytest.mark.parametrize("status", [400, 422, 500])
-def test_api_http_error_is_reported(monkeypatch, status):
-    mock_http(monkeypatch, lambda request: httpx.Response(status, json={"detail": "upstream failure"}))
+def test_api_http_error_is_reported(mock_http, status):
+    mock_http(lambda request: httpx.Response(status, json={"detail": "upstream failure"}))
     with pytest.raises(RuntimeError, match=f"HTTP {status}.*upstream failure"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
 
 
 @pytest.mark.parametrize("step", ["request", "download"])
-def test_network_failure_is_not_hidden(monkeypatch, step):
+def test_network_failure_is_not_hidden(mock_http, step):
     def handler(request):
         if step == "request" or request.method == "GET":
             raise httpx.ConnectError("network unavailable", request=request)
         return httpx.Response(200, json={"image_url": IMAGE_URL})
 
-    mock_http(monkeypatch, handler)
+    mock_http(handler)
     with pytest.raises(httpx.ConnectError, match="network unavailable"):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
 
 
 @pytest.mark.parametrize("step", ["request", "download"])
 @pytest.mark.parametrize("status", [302, 404, 500])
-def test_redirect_or_download_http_failure_is_not_hidden(monkeypatch, step, status):
+def test_redirect_or_download_http_failure_is_not_hidden(mock_http, step, status):
     def handler(request):
         if (step == "request" and request.method == "POST") or (step == "download" and request.method == "GET"):
             return httpx.Response(status, headers={"location": "https://example.com"})
         return httpx.Response(200, json={"image_url": IMAGE_URL})
 
-    mock_http(monkeypatch, handler)
+    mock_http(handler)
     error = httpx.HTTPStatusError if step == "download" or status == 302 else RuntimeError
     with pytest.raises(error):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
@@ -317,11 +325,9 @@ def test_redirect_or_download_http_failure_is_not_hidden(monkeypatch, step, stat
     ("method", "url", "content", "key", "mime"),
     [("plot", IMAGE_URL, PNG, "image", "image/png"), ("csv", CSV_URL, CSV, "csv", "text/csv")],
 )
-def test_size_boundary_and_output_metadata(monkeypatch, tmp_path, method, url, content, key, mime):
+def test_size_boundary_and_output_metadata(monkeypatch, mock_http, output_dir, method, url, content, key, mime):
     monkeypatch.setattr(server, "MAX_FILE_BYTES", len(content))
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
     mock_http(
-        monkeypatch,
         lambda request: (
             httpx.Response(200, json={f"{key}_url": url})
             if request.method == "POST"
@@ -331,7 +337,7 @@ def test_size_boundary_and_output_metadata(monkeypatch, tmp_path, method, url, c
     result = json.loads(asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method)))
     path = Path(result[key]["path"])
     assert path.is_absolute()
-    assert path.parent == tmp_path / "eolis_elevation_change"
+    assert path.parent == output_dir / "eolis_elevation_change"
     assert path.read_bytes() == content
     assert result[key] == {"name": path.name, "path": str(path), "mime_type": mime, "bytes": len(content)}
 
@@ -349,17 +355,16 @@ def test_invalid_method_fails_before_network_request():
         (httpx.Response(200, json={"image_url": "https://example.com/image.png"}), "unexpected image URL"),
     ],
 )
-def test_service_errors_are_reported(monkeypatch, response, error):
-    mock_http(monkeypatch, lambda request: response)
+def test_service_errors_are_reported(mock_http, response, error):
+    mock_http(lambda request: response)
     with pytest.raises(RuntimeError, match=error):
         asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
 
 
 @pytest.mark.parametrize("body", [b"not a PNG", server.PNG_SIGNATURE + b"x" * 100])
-def test_invalid_or_oversized_image_is_rejected(monkeypatch, body):
+def test_invalid_or_oversized_image_is_rejected(monkeypatch, mock_http, body):
     monkeypatch.setattr(server, "MAX_FILE_BYTES", 50)
     mock_http(
-        monkeypatch,
         lambda request: (
             httpx.Response(200, json={"image_url": IMAGE_URL})
             if request.method == "POST"
@@ -398,7 +403,7 @@ def test_tool_rejects_invalid_arguments(arguments):
         asyncio.run(run())
 
 
-def test_tool_accepts_percentile_bounds(monkeypatch, tmp_path):
+def test_tool_accepts_percentile_bounds(mock_http, output_dir):
     payloads = []
 
     def handler(request):
@@ -407,8 +412,7 @@ def test_tool_accepts_percentile_bounds(monkeypatch, tmp_path):
             return httpx.Response(200, json={"image_url": IMAGE_URL})
         return httpx.Response(200, content=PNG)
 
-    mock_http(monkeypatch, handler)
-    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    mock_http(handler)
 
     async def run():
         async with Client(server.mcp) as client:
