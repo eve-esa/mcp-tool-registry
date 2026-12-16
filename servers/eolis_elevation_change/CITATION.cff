@@ -12,6 +12,16 @@ authors:
   - given-names: Matt
     family-names: Walsh
     affiliation: Earthwave
+    email: matt.walsh@earthwave.co.uk
+  - given-names: Carolyn
+    family-names: Michael
+    affiliation: Earthwave
+  - given-names: Nicola
+    family-names: Sorace
+    affiliation: Earthwave
+  - given-names: Reece
+    family-names: Carr
+    affiliation: Earthwave
 keywords:
   - mcp
   - cryosat

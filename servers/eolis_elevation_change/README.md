@@ -13,13 +13,20 @@ is limited to the selected gridded products' available regions.
 WGS84 longitude/latitude order, with closed rings. Optionally supply
 `percentiles` (0–100) to include alongside the mean. Set `method` to `plot`
 (the default) or `csv` to choose the output. `dataset_names` defaults to
-`["EOLIS"]`; select `["ATL15"]` or both datasets as needed. For example:
+`["EOLIS"]`; select `["ATL15"]` or both datasets as needed. For example,
+this polygon covers Jakobshavn Glacier in Greenland:
 
 ```json
 {
   "custom_polygon": {
     "type": "Polygon",
-    "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]]
+    "coordinates": [[
+      [-50.4053021571917, 69.66887516185577],
+      [-50.4053021571917, 68.68223982638585],
+      [-46.60935342100282, 68.68223982638585],
+      [-46.60935342100282, 69.66887516185577],
+      [-50.4053021571917, 69.66887516185577]
+    ]]
   },
   "percentiles": [25, 50, 75],
   "method": "csv",
@@ -61,7 +68,13 @@ curl --fail-with-body --request POST \
   --data '{
     "custom_polygon": {
       "type": "Polygon",
-      "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]]
+      "coordinates": [[
+        [-50.4053021571917, 69.66887516185577],
+        [-50.4053021571917, 68.68223982638585],
+        [-46.60935342100282, 68.68223982638585],
+        [-46.60935342100282, 69.66887516185577],
+        [-50.4053021571917, 69.66887516185577]
+      ]]
     },
     "dataset_names": ["EOLIS", "ATL15"],
     "percentiles": [25, 50, 75],
@@ -94,6 +107,9 @@ repository root. This builds a temporary image and calls the live API.
 ## Authors
 
 - **Matt Walsh**, Earthwave
+- **Carolyn Michael**, Earthwave
+- **Nicola Sorace**, Earthwave
+- **Reece Carr**, Earthwave
 
 ## Citation
 

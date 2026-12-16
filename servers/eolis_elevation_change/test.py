@@ -33,9 +33,18 @@ class PolygonData(TypedDict):
     coordinates: list[list[list[float]]]
 
 
+# Jakobshavn Glacier
 POLYGON: PolygonData = {
     "type": "Polygon",
-    "coordinates": [[[-16.79, 64.54], [-17.23, 64.32], [-16.68, 64.19], [-16.79, 64.54]]],
+    "coordinates": [
+        [
+            [-50.4053021571917, 69.66887516185577],
+            [-50.4053021571917, 68.68223982638585],
+            [-46.60935342100282, 68.68223982638585],
+            [-46.60935342100282, 69.66887516185577],
+            [-50.4053021571917, 69.66887516185577],
+        ]
+    ],
 }
 OUTLIERS = {
     "iqr_scale_factor": 1.5,
