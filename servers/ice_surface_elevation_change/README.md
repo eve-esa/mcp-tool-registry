@@ -1,4 +1,4 @@
-# EOLIS Elevation Change MCP Server
+# Ice Surface Elevation Change MCP Server
 
 A time series tool for analysing ice surface elevation change over
 glaciers, ice caps, and ice sheets. The service summarises gridded
@@ -9,7 +9,7 @@ of elevation change through time.
 The MCP server supports plots and CSV data for EOLIS, ATL15, or both. Coverage
 is limited to the selected gridded products' available regions.
 
-`elevation_change` accepts a GeoJSON `Polygon` or `MultiPolygon` geometry in
+`ice_surface_elevation_change` accepts a GeoJSON `Polygon` or `MultiPolygon` geometry in
 WGS84 longitude/latitude order, with closed rings. Optionally supply
 `percentiles` (0–100) to include alongside the mean. Set `method` to `plot`
 (the default) or `csv` to choose the output. `dataset_names` defaults to
@@ -99,7 +99,7 @@ values are examples, not defaults.
 ## Manual integration test
 
 With the server requirements installed, Docker running and internet access,
-run `python -m servers.eolis_elevation_change.integration_check` from the
+run `python -m servers.ice_surface_elevation_change.integration_check` from the
 repository root. This builds a temporary image and calls the live API.
 
 <!-- BEGIN GENERATED CITATION: edit CITATION.cff, then run `python scripts/citation.py servers/<name>` -->

@@ -1,4 +1,4 @@
-"""EOLIS elevation-change MCP server."""
+"""Ice surface elevation-change MCP server."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ API_URL = "https://production---ew-online-processing-hnpxycbaha-ew.a.run.app/com
 MAX_FILE_BYTES = 25 * 1024 * 1024
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
-mcp = FastMCP("EOLIS Elevation Change")
+mcp = FastMCP("Ice Surface Elevation Change")
 
 
 class Polygon(BaseModel):
@@ -79,7 +79,7 @@ def _write_attachments(
     label = "image" if method == "plot" else "csv"
     extension = "png" if method == "plot" else "csv"
     mime_type = "image/png" if method == "plot" else "text/csv"
-    output_dir = Path(tempfile.gettempdir()) / "eolis_elevation_change"
+    output_dir = Path(tempfile.gettempdir()) / "ice_surface_elevation_change"
     output_dir.mkdir(parents=True, exist_ok=True)
     attachments = []
     for index, data in enumerate(files):
@@ -97,7 +97,7 @@ def _write_attachments(
 
 
 @mcp.tool()
-async def elevation_change(
+async def ice_surface_elevation_change(
     custom_polygon: Polygon | MultiPolygon,
     percentiles: list[Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]] | None = None,
     method: Literal["plot", "csv"] = "plot",
@@ -166,7 +166,7 @@ async def elevation_change(
 
 def main() -> None:
     """Run the server locally; use the EVE launcher for image attachments."""
-    parser = argparse.ArgumentParser(description="EOLIS elevation change MCP server")
+    parser = argparse.ArgumentParser(description="Ice surface elevation change MCP server")
     parser.add_argument("--transport", choices=["stdio", "streamable-http"], default="streamable-http")
     args = parser.parse_args()
     if args.transport == "stdio":

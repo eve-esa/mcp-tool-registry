@@ -2,7 +2,7 @@
 
 Run from the repository root with::
 
-    python -m servers.eolis_elevation_change.integration_check
+    python -m servers.ice_surface_elevation_change.integration_check
 
 Requires Docker with Buildx, the server's Python dependencies, and internet
 access. The check builds a temporary image, starts a container on a local
@@ -138,9 +138,9 @@ async def _check_server(url: str) -> None:
     ]
 
     async with Client(url, timeout=300) as client:
-        assert any(tool.name == "elevation_change" for tool in await client.list_tools())
+        assert any(tool.name == "ice_surface_elevation_change" for tool in await client.list_tools())
         for name, arguments, datasets in cases:
-            result = await client.call_tool("elevation_change", arguments)
+            result = await client.call_tool("ice_surface_elevation_change", arguments)
             if not datasets:
                 images = [item for item in result.content if item.type == "image"]
                 assert len(images) == 1 and images[0].mime_type == "image/png", name
@@ -161,7 +161,7 @@ async def _check_server(url: str) -> None:
 
         for name, arguments, expected_error in invalid_cases:
             try:
-                await client.call_tool("elevation_change", arguments)
+                await client.call_tool("ice_surface_elevation_change", arguments)
             except ToolError as exc:
                 assert expected_error in str(exc), f"Invalid {name} returned an unexpected error: {exc}"
                 print(f"PASS: invalid {name} rejected", flush=True)
@@ -171,7 +171,7 @@ async def _check_server(url: str) -> None:
 
 def main() -> None:
     """Build and run the server, perform the checks, and clean up Docker resources."""
-    image = f"eolis-mcp-integration-{uuid4().hex}"
+    image = f"ice-surface-elevation-mcp-integration-{uuid4().hex}"
     subprocess.run(
         [
             "docker",

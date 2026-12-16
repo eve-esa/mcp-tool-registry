@@ -92,7 +92,9 @@ def test_plot_attached_by_launcher(mock_http, output_dir, mcp_client):
 
     async def run():
         async with mcp_client as client:
-            result = await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "percentiles": [25, 75]})
+            result = await client.call_tool(
+                "ice_surface_elevation_change", {"custom_polygon": POLYGON, "percentiles": [25, 75]}
+            )
         return result
 
     result = asyncio.run(run())
@@ -116,7 +118,7 @@ def test_multipolygon_uses_service_defaults(mock_http, output_dir):
         return httpx.Response(200, content=PNG)
 
     mock_http(handler)
-    result = json.loads(asyncio.run(server.elevation_change(server.MultiPolygon(**geometry))))
+    result = json.loads(asyncio.run(server.ice_surface_elevation_change(server.MultiPolygon(**geometry))))
     assert payloads == [{"custom_polygon": geometry}]
     assert Path(result["image"]["path"]).read_bytes() == PNG
 
@@ -135,7 +137,7 @@ def test_csv_attached_by_launcher(mock_http, output_dir, mcp_client):
     async def run():
         async with mcp_client as client:
             return await client.call_tool(
-                "elevation_change", {"custom_polygon": POLYGON, "percentiles": [50], "method": "csv"}
+                "ice_surface_elevation_change", {"custom_polygon": POLYGON, "percentiles": [50], "method": "csv"}
             )
 
     result = asyncio.run(run())
@@ -169,7 +171,7 @@ def test_dataset_and_outlier_options_through_mcp(mock_http, output_dir, mcp_clie
     async def run():
         async with mcp_client as client:
             return await client.call_tool(
-                "elevation_change",
+                "ice_surface_elevation_change",
                 {"custom_polygon": POLYGON, "dataset_names": datasets, "method": method, "outlier_removal": OUTLIERS},
             )
 
@@ -198,13 +200,17 @@ def test_dataset_and_outlier_options_through_mcp(mock_http, output_dir, mcp_clie
 def test_multiple_csv_url_count_must_match_datasets(mock_http, urls):
     mock_http(lambda request: httpx.Response(200, json={"csv_urls": urls}))
     with pytest.raises(RuntimeError, match="unexpected number of csv URLs"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv", dataset_names=["EOLIS", "ATL15"]))
+        asyncio.run(
+            server.ice_surface_elevation_change(
+                server.Polygon(**POLYGON), method="csv", dataset_names=["EOLIS", "ATL15"]
+            )
+        )
 
 
 @pytest.mark.parametrize("datasets", [["EOLIS", "EOLIS"], ["unknown"]])
 def test_invalid_dataset_selection_is_rejected(datasets):
     with pytest.raises(ValueError, match="Dataset names"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), dataset_names=datasets))
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON), dataset_names=datasets))
 
 
 @pytest.mark.parametrize(
@@ -215,7 +221,9 @@ def test_invalid_dataset_selection_is_rejected(datasets):
 def test_invalid_outlier_settings_are_rejected(outliers):
     async def run():
         async with Client(server.mcp) as client:
-            await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "outlier_removal": outliers})
+            await client.call_tool(
+                "ice_surface_elevation_change", {"custom_polygon": POLYGON, "outlier_removal": outliers}
+            )
 
     with pytest.raises(ToolError):
         asyncio.run(run())
@@ -240,7 +248,7 @@ def test_csv_rejects_invalid_or_oversized_download(monkeypatch, mock_http, body,
         ),
     )
     with pytest.raises(RuntimeError, match=error):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="csv"))
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON), method="csv"))
 
 
 @pytest.mark.parametrize("method", ["plot", "csv"])
@@ -253,7 +261,7 @@ def test_invalid_api_response(mock_http, method, response):
     mock_http(lambda request: response)
     label = "image" if method == "plot" else "csv"
     with pytest.raises(RuntimeError, match=f"no valid {label} URL"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method))
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON), method=method))
 
 
 @pytest.mark.parametrize("url", ["https://example.com/plots/result.png?version=1", IMAGE_URL])
@@ -267,7 +275,7 @@ def test_image_download_accepts_service_url(mock_http, output_dir, url):
         return httpx.Response(200, content=PNG)
 
     mock_http(handler)
-    asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+    asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON)))
     assert str(requests[1].url) == url
 
 
@@ -275,7 +283,7 @@ def test_image_download_accepts_service_url(mock_http, output_dir, url):
 def test_api_http_error_is_reported(mock_http, status):
     mock_http(lambda request: httpx.Response(status, json={"detail": "upstream failure"}))
     with pytest.raises(RuntimeError, match=f"HTTP {status}.*upstream failure"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON)))
 
 
 @pytest.mark.parametrize("step", ["request", "download"])
@@ -287,7 +295,7 @@ def test_network_failure_is_not_hidden(mock_http, step):
 
     mock_http(handler)
     with pytest.raises(httpx.ConnectError, match="network unavailable"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON)))
 
 
 @pytest.mark.parametrize("step", ["request", "download"])
@@ -301,7 +309,7 @@ def test_redirect_or_download_http_failure_is_not_hidden(mock_http, step, status
     mock_http(handler)
     error = httpx.HTTPStatusError if step == "download" or status == 302 else RuntimeError
     with pytest.raises(error):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON)))
 
 
 @pytest.mark.parametrize(
@@ -317,17 +325,17 @@ def test_size_boundary_and_output_metadata(monkeypatch, mock_http, output_dir, m
             else httpx.Response(200, content=content)
         ),
     )
-    result = json.loads(asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method=method)))
+    result = json.loads(asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON), method=method)))
     path = Path(result[key]["path"])
     assert path.is_absolute()
-    assert path.parent == output_dir / "eolis_elevation_change"
+    assert path.parent == output_dir / "ice_surface_elevation_change"
     assert path.read_bytes() == content
     assert result[key] == {"name": path.name, "path": str(path), "mime_type": mime, "bytes": len(content)}
 
 
 def test_invalid_method_fails_before_network_request():
     with pytest.raises(ValueError, match="Method must be"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON), method="invalid"))  # ty: ignore[invalid-argument-type]
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON), method="invalid"))  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.parametrize(
@@ -340,7 +348,7 @@ def test_invalid_method_fails_before_network_request():
 def test_service_errors_are_reported(mock_http, response, error):
     mock_http(lambda request: response)
     with pytest.raises(RuntimeError, match=error):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON)))
 
 
 @pytest.mark.parametrize("body", [b"not a PNG", server.PNG_SIGNATURE + b"x" * 100])
@@ -354,14 +362,16 @@ def test_invalid_or_oversized_image_is_rejected(monkeypatch, mock_http, body):
         ),
     )
     with pytest.raises(RuntimeError, match="invalid PNG|attachment limit"):
-        asyncio.run(server.elevation_change(server.Polygon(**POLYGON)))
+        asyncio.run(server.ice_surface_elevation_change(server.Polygon(**POLYGON)))
 
 
 @pytest.mark.parametrize("percentile", [-1, 101, float("inf"), float("nan")])
 def test_tool_rejects_out_of_range_percentiles(percentile):
     async def run():
         async with Client(server.mcp) as client:
-            await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "percentiles": [percentile]})
+            await client.call_tool(
+                "ice_surface_elevation_change", {"custom_polygon": POLYGON, "percentiles": [percentile]}
+            )
 
     with pytest.raises(ToolError):
         asyncio.run(run())
@@ -379,7 +389,7 @@ def test_tool_rejects_out_of_range_percentiles(percentile):
 def test_tool_rejects_invalid_arguments(arguments):
     async def run():
         async with Client(server.mcp) as client:
-            await client.call_tool("elevation_change", arguments)
+            await client.call_tool("ice_surface_elevation_change", arguments)
 
     with pytest.raises(ToolError):
         asyncio.run(run())
@@ -398,7 +408,7 @@ def test_tool_accepts_percentile_bounds(mock_http, output_dir):
 
     async def run():
         async with Client(server.mcp) as client:
-            await client.call_tool("elevation_change", {"custom_polygon": POLYGON, "percentiles": [0, 100]})
+            await client.call_tool("ice_surface_elevation_change", {"custom_polygon": POLYGON, "percentiles": [0, 100]})
 
     asyncio.run(run())
     assert payloads == [{"custom_polygon": POLYGON, "percentiles": [0, 100]}]

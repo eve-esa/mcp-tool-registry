@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: If you use this MCP server, please cite it using the metadata from this file.
 type: software
-title: EOLIS Elevation Change MCP Server
+title: Ice Surface Elevation Change MCP Server
 abstract: >-
   A time series tool for analysing ice surface elevation change over
   glaciers, ice caps, and ice sheets. The service summarises gridded
@@ -28,4 +28,4 @@ keywords:
   - elevation change
   
 license: Apache-2.0
-repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/eolis_elevation_change
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/ice_surface_elevation_change
