@@ -53,6 +53,10 @@ MIN_WATER_PIXELS = 100  # 1 ha of open water at 10 m
 MAX_LOCAL_CLOUD = 0.2  # cloud + cloud shadow fraction inside the area
 PIXEL_HA = 0.01  # one 10 m pixel
 SCENE_CLOUD_PREFILTER = 80  # tile-wide eo:cloud_cover, before the local check
+# Dark water: below this surface reflectance a band is at the noise floor of the (land-tuned) L2A
+# correction, and a ratio of two such bands is noise. Raw value 20, or 1020 with the +1000 offset.
+MIN_REFLECTANCE = 0.002
+MIN_READABLE_SHARE = 0.5  # reject an image when less than half of its water pixels are above that floor
 
 # WHO (2003) Guidelines for safe recreational water environments, Vol. 1, ch. 8:
 # chlorophyll-a with cyanobacteria dominance, 10 µg/L = relatively low and
@@ -269,11 +273,18 @@ def _has_offset(properties: dict) -> bool:
 
 
 def _expression(offset: bool) -> str:
-    """Four bands: shifted NDTI on water, shifted NDCI on water, water mask, cloud mask."""
+    """Four bands: shifted NDTI and NDCI on readable water, water mask, cloud mask.
+
+    Readable water = water (SCL 6) where B03, B04 and B05 are above the noise floor. Over dark water
+    (low winter sun) the atmospheric correction can push red to zero or below and the ratios turn
+    into noise; those pixels are left out here, and _scene() rejects an image where most water is dark.
+    """
     o = "-2000" if offset else ""
+    floor = round(MIN_REFLECTANCE * 10000) + (1000 if offset else 0)
     water = "(SCL==6)"
-    ndti = f"((B04-B03)/(B04+B03{o})+{SHIFT:g})*{water}"
-    ndci = f"((B05-B04)/(B05+B04{o})+{SHIFT:g})*{water}"
+    readable = f"((SCL==6)&(B03>{floor})&(B04>{floor})&(B05>{floor}))"
+    ndti = f"((B04-B03)/(B04+B03{o})+{SHIFT:g})*{readable}"
+    ndci = f"((B05-B04)/(B05+B04{o})+{SHIFT:g})*{readable}"
     cloud = "(SCL==3)|(SCL==8)|(SCL==9)|(SCL==10)"
     return ";".join([ndti, ndci, water, cloud])
 
@@ -397,7 +408,9 @@ async def _scene(client: httpx.AsyncClient, day: str, items: list[dict], feature
     if not candidates:
         return None
     best, item = max(candidates, key=lambda c: (c[0]["pixels"], -c[0]["cloud_fraction"]))
-    water_pixels = int(sum(best["ndti_hist"][0]))
+    water_pixels = int(sum(best["ndti_hist"][0]))  # readable water pixels only
+    water_total = round(best["pixels"] * best["water_fraction"])
+    readable_share = water_pixels / water_total if water_total else 0.0
     scene = {
         "date": day,
         "items": [item["id"]],
@@ -407,8 +420,13 @@ async def _scene(client: httpx.AsyncClient, day: str, items: list[dict], feature
         "cloud_fraction_local": round(best["cloud_fraction"], 3),
         "ndti": _hist_summary(*best["ndti_hist"]),
         "ndci": _hist_summary(*best["ndci_hist"]),
+        "water_readable_share": round(min(readable_share, 1.0), 3),
     }
-    scene["usable"] = water_pixels >= MIN_WATER_PIXELS and scene["cloud_fraction_local"] <= MAX_LOCAL_CLOUD
+    scene["usable"] = (
+        water_pixels >= MIN_WATER_PIXELS
+        and scene["cloud_fraction_local"] <= MAX_LOCAL_CLOUD
+        and readable_share >= MIN_READABLE_SHARE
+    )
     return scene
 
 
@@ -638,6 +656,7 @@ def _describe(scene: dict) -> dict:
         "date": scene["date"],
         "water_area_ha": scene["water_area_ha"],
         "cloud_fraction_local": scene["cloud_fraction_local"],
+        "water_readable_share": scene.get("water_readable_share"),
         "turbidity": {
             "ndti_median": ndti["median"],
             "ndti_p90": ndti["p90"],
@@ -696,15 +715,22 @@ def _change(scene: dict, baseline: dict | None) -> dict | None:
     }
 
 
-SCREENING_BASIS = (
-    "Rules on the satellite indicators only: 'avoid' when the algae level is high or the turbidity level "
-    "is high (very muddy water); 'take care' when either level is moderate, algae hotspots are not low, or "
-    "either indicator is higher than the baseline; otherwise 'no concerns seen'."
+INDICATORS_BASIS = (
+    "Fixed rules on two optical indicators from one satellite image, turbidity (NDTI) and algae (NDCI). "
+    "'strongly elevated' when the algae level or the turbidity level is high (median of the water pixels); "
+    "'elevated' when either level is moderate or either indicator is higher than the baseline; otherwise "
+    "'normal'. The 90th percentile (p90) is reported but does not change this summary: the top 10% of water "
+    "pixels is often shore, boats or noise rather than a bloom. This describes what the water looks like from space. It is not bathing advice: whether "
+    "bathing is safe depends mostly on bacteria, which satellites cannot see (see official_bathing_water)."
 )
 
 
-def _screening(described: dict, change: dict | None) -> tuple[str, str]:
-    """One fixed-rule summary of the satellite indicators (see SCREENING_BASIS), and why."""
+def _indicators(described: dict, change: dict | None) -> tuple[str, str]:
+    """One fixed-rule summary of the satellite indicators (see INDICATORS_BASIS), and why.
+
+    The labels describe the indicators only. They are not a swimming verdict: two optical indices from
+    one image cannot say whether bathing is safe, and the official EEA class is reported separately.
+    """
     algae, turb = described["algae"], described["turbidity"]
     severe = [
         reason
@@ -715,22 +741,21 @@ def _screening(described: dict, change: dict | None) -> tuple[str, str]:
         if hit
     ]
     if severe:
-        return "avoid", "; ".join(severe)
+        return "strongly elevated", "; ".join(severe)
     change = change or {}
     caution = [
         reason
         for reason, hit in [
             ("algae level moderate", algae["level"] == "moderate"),
             ("turbidity level moderate", turb["level"] == "moderate"),
-            ("algae hotspots in part of the water", algae["level"] == "low" and algae["hotspot_level"] != "low"),
             ("algae higher than in the preceding months", change.get("algae_vs_baseline") == "higher"),
             ("turbidity higher than in the preceding months", change.get("turbidity_vs_baseline") == "higher"),
         ]
         if hit
     ]
     if caution:
-        return "take care", "; ".join(caution)
-    return "no concerns seen", "algae and turbidity low and not above the preceding months"
+        return "elevated", "; ".join(caution)
+    return "normal", "algae and turbidity low and not above the preceding months"
 
 
 def _row(scene: dict, change: dict | None, period_end: Date) -> dict:
@@ -798,19 +823,19 @@ def _findings(described: dict, change: dict | None) -> list[str]:
     elif algae["level"] == "high":
         notes.append(
             f"Chlorophyll-a is very high (~{algae['chl_a_ug_per_l_median_est']} µg/L): a likely algal bloom. "
-            "If it is cyanobacteria (blue-green algae), WHO rates this a moderate-or-higher risk for "
-            "swimming, and cyanotoxins can accumulate in fish."
+            "If it is cyanobacteria (blue-green algae), WHO (2003) rates this level a moderate probability "
+            "of adverse health effects for swimmers."
         )
     elif algae["level"] == "moderate":
         notes.append(
             f"Chlorophyll-a is elevated (~{algae['chl_a_ug_per_l_median_est']} µg/L, hotspots "
-            f"~{algae['chl_a_ug_per_l_p90_est']} µg/L): algae are present; avoid visible scum or green, "
-            "discoloured water."
+            f"~{algae['chl_a_ug_per_l_p90_est']} µg/L): algae are present. WHO (2003) advises avoiding "
+            "visible scum or green, discoloured water."
         )
     elif algae["hotspot_level"] != "low":
         notes.append(
-            f"Chlorophyll-a is low in most of the water, but parts reach ~{algae['chl_a_ug_per_l_p90_est']} µg/L: "
-            "avoid visible scum or green, discoloured water there."
+            f"Chlorophyll-a is low in most of the water. The highest 10% of water pixels reach "
+            f"~{algae['chl_a_ug_per_l_p90_est']} µg/L; on its own this is often shore pixels or noise, not a bloom."
         )
     else:
         notes.append("No sign of an algal bloom in the open water.")
@@ -819,8 +844,7 @@ def _findings(described: dict, change: dict | None) -> list[str]:
     if change and change["turbidity_vs_baseline"] == "higher":
         notes.append(
             "Turbidity is higher than in the preceding months. This often follows heavy rain or floods, "
-            "which also wash in runoff and sewer overflows; authorities commonly advise avoiding bathing "
-            "for 1-3 days after heavy rain."
+            "which also wash in runoff and sewer overflows."
         )
     if change and change["algae_vs_baseline"] == "higher" and not muddy:
         notes.append("Chlorophyll is higher than in the preceding months: algae are growing.")
@@ -865,9 +889,10 @@ async def _snapshot_report(
         return json.dumps(
             {
                 "error": (
-                    f"No clear Sentinel-2 image with at least {MIN_WATER_PIXELS} water pixels between "
-                    f"{win_start} and {win_end} ({checked} dates checked). Try a larger window_days, a "
-                    "larger radius_km, or coordinates closer to open water."
+                    f"No clear Sentinel-2 image with at least {MIN_WATER_PIXELS} readable water pixels between "
+                    f"{win_start} and {win_end} ({checked} dates checked). An image is skipped when cloud covers "
+                    "the area or when the water is too dark to read (common with the low winter sun). Try a "
+                    "larger window_days, a larger radius_km, or coordinates closer to open water."
                 ),
                 "location": location,
                 "official_bathing_water": official,
@@ -879,12 +904,12 @@ async def _snapshot_report(
     described["days_from_requested"] = (Date.fromisoformat(scene["date"]) - day).days
     baseline = _baseline(history)
     change = _change(scene, baseline)
-    screening, reason = _screening(described, change)
+    summary, reason = _indicators(described, change)
     findings = [*_findings(described, change), *_bathing_findings(official)]
     return json.dumps(
         {
-            "screening": screening,
-            "screening_reason": reason,
+            "indicators": summary,
+            "indicators_reason": reason,
             "mode": "single_day",
             **({"date_note": future} if future else {}),
             "location": location,
@@ -892,7 +917,7 @@ async def _snapshot_report(
             "baseline": baseline or {"note": "No clear image found in the baseline period."},
             "change": change,
             "official_bathing_water": official,
-            "screening_basis": SCREENING_BASIS,
+            "indicators_basis": INDICATORS_BASIS,
             "findings": [future, *findings] if future else findings,
             "caveats": CAVEATS,
             "sources": [*SOURCES, EEA_SOURCE],
@@ -953,11 +978,11 @@ async def _period_report(
     first["days_after_period"] = rows[0]["days_after_period"]
     first["change"] = changes[0]
     recovery = _recovery(rows)
-    screening, reason = _screening(first, first["change"])
+    summary, reason = _indicators(first, first["change"])
     return json.dumps(
         {
-            "screening": screening,
-            "screening_reason": reason,
+            "indicators": summary,
+            "indicators_reason": reason,
             "mode": "period",
             "recovery": recovery,
             "location": location,
@@ -965,7 +990,7 @@ async def _period_report(
             "first_clear_after_period": first,
             "after_period": rows,
             "official_bathing_water": official,
-            "screening_basis": SCREENING_BASIS,
+            "indicators_basis": INDICATORS_BASIS,
             "findings": [*_findings(first, first["change"]), recovery["note"], *_bathing_findings(official)],
             "caveats": CAVEATS,
             "sources": [*SOURCES, EEA_SOURCE],
@@ -1006,10 +1031,13 @@ async def get_water_quality(
         clear image). For effects further down a river, call it again with downstream coordinates.
 
     Both results contain:
-      - screening (first key): 'no concerns seen', 'take care' or 'avoid', from fixed rules on
+      - indicators (first key): 'normal', 'elevated' or 'strongly elevated', from fixed rules on
         turbidity and algae (algae follow WHO 2003 recreational guidance: <10 low, 10-50 moderate,
-        >=50 µg/L chlorophyll-a high). Report it as returned; do not raise or lower it. For a
-        period it describes the first clear image after the period, not the whole period.
+        >=50 µg/L chlorophyll-a high). Report it as returned; do not raise or lower it. It says
+        what the water looks like from space, NOT whether bathing is safe: do not turn it into
+        swimming advice ("safe", "avoid", "take care"). For bathing safety point to
+        official_bathing_water and local advisories. For a period it describes the first clear
+        image after the period, not the whole period.
       - baseline: the same indicators before the date, to tell an unusual event (bloom, flood
         sediment) from the normal state of the water.
       - official_bathing_water: the official EU classification (Excellent / Good / Sufficient /
@@ -1040,7 +1068,7 @@ async def get_water_quality(
             12 images).
 
     Returns:
-        JSON with mode ("single_day" or "period"), screening, location, baseline,
+        JSON with mode ("single_day" or "period"), indicators, location, baseline,
         official_bathing_water, findings, caveats and sources, plus the mode-specific fields above,
         or {"error": ...} with a hint on what to change.
     """

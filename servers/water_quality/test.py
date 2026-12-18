@@ -70,8 +70,10 @@ def test_offline() -> None:
     baseline = {"ndti_median": -0.2, "ndci_median": -0.08, "chl_a_ug_per_l_est": 8.5}
     notes = " ".join(server._findings(server._describe(scene), server._change(scene, baseline)))
     assert "cannot be confirmed" in notes and "algae are growing" not in notes, notes
-    verdict, reason = server._screening(server._describe(scene), server._change(scene, baseline))
-    assert verdict == "avoid" and "very muddy" in reason, reason
+    summary, reason = server._indicators(server._describe(scene), server._change(scene, baseline))
+    assert summary == "strongly elevated" and "very muddy" in reason, reason
+    # No advice without a source in the findings
+    assert "1-3 days" not in notes and "fish" not in notes, notes
 
     # Clear lake, indicators low and below the baseline: lower than usual is not a concern
     clear = dict(
@@ -82,9 +84,22 @@ def test_offline() -> None:
     clear_base = {"ndti_median": -0.40, "ndci_median": -0.01, "chl_a_ug_per_l_est": None}
     described, change = server._describe(clear), server._change(clear, clear_base)
     assert change["algae_vs_baseline"] == "similar" and change["turbidity_vs_baseline"] == "lower", change
-    assert server._screening(described, change)[0] == "no concerns seen"
-    assert server._screening(described, dict(change, algae_vs_baseline="higher")) == (
-        "take care",
+    assert server._indicators(described, change)[0] == "normal"
+    # Clear lake whose top 10% of pixels is above NDCI 0 (Lake Bolsena, Jul 2025): p90 alone must not
+    # raise the summary, it was "take care: algae hotspots" before
+    bolsena = server._describe(
+        dict(
+            clear,
+            ndti={"mean": -0.5, "p10": -0.55, "median": -0.5, "p90": -0.45},
+            ndci={"mean": -0.013, "p10": -0.05, "median": -0.013, "p90": 0.018},
+        )
+    )
+    assert bolsena["algae"]["level"] == "low" and bolsena["algae"]["hotspot_level"] == "moderate", bolsena
+    assert server._indicators(bolsena, None)[0] == "normal"
+    # Dark water: the index bands keep only pixels above the noise floor (raw 20, or 1020 with the offset)
+    assert "(B04>1020)" in server._expression(True) and "(B04>20)" in server._expression(False)
+    assert server._indicators(described, dict(change, algae_vs_baseline="higher")) == (
+        "elevated",
         "algae higher than in the preceding months",
     )
 
@@ -178,7 +193,8 @@ async def test_live() -> None:
     )
     print(json.dumps({k: out.get(k) for k in ("observation", "baseline", "change", "findings")}, indent=2))
     assert "error" not in out, out
-    assert next(iter(out)) == "screening", list(out)
+    assert next(iter(out)) == "indicators", list(out)
+    assert out["indicators"] in ("normal", "elevated", "strongly elevated"), out["indicators"]
     assert out["observation"]["water_area_ha"] > 10
 
     # Lake Garda at Sirmione: EU-designated bathing sites nearby, classified Excellent
