@@ -31,7 +31,8 @@ jobs:
           echo "Changed files:"
           echo "$CHANGED"
 
-          SERVERS=$(echo "$CHANGED" | grep '^servers/' | cut -d/ -f2 | sort -u || true)
+          # Only files inside servers/<name>/ belong to a server; servers/CONTRIBUTING.md does not.
+          SERVERS=$(echo "$CHANGED" | grep -E '^servers/[^/]+/' | cut -d/ -f2 | sort -u || true)
           SERVER_COUNT=$(echo "$SERVERS" | grep -c . || true)
 
           if [ "$SERVER_COUNT" -gt 0 ]; then

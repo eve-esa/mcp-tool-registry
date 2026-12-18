@@ -516,6 +516,10 @@ class TestExtractServerNames:
         files = ["servers/deep/sub/module/file.py"]
         assert extract_server_names(files) == {"deep"}
 
+    def test_file_directly_under_servers(self):
+        files = ["servers/CONTRIBUTING.md", "servers/README.md"]
+        assert extract_server_names(files) == set()
+
 
 # ─── 11. Ruff lint (non-blocking) ────────────────────────────────────────
 
