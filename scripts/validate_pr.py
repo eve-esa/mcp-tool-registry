@@ -123,10 +123,15 @@ def get_changed_files(base_ref: str) -> list[str]:
 
 
 def extract_server_names(changed_files: list[str]) -> set[str]:
+    """Return the servers whose folder has a changed file.
+
+    A file directly under ``servers/``, such as ``servers/CONTRIBUTING.md``,
+    belongs to no server.
+    """
     servers: set[str] = set()
     for filepath in changed_files:
         parts = Path(filepath).parts
-        if len(parts) >= 2 and parts[0] == "servers":
+        if len(parts) >= 3 and parts[0] == "servers":
             servers.add(parts[1])
     return servers
 

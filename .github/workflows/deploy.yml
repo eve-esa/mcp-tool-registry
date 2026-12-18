@@ -8,6 +8,7 @@ on:
       - "!servers/*/README.md"
       - "!servers/*/CITATION.cff"
       - "!servers/*/deploy.yaml"
+      - "!servers/*.md"
       - "shared/**"
   # Rebuilds the servers whose servers/<name>/deploy.yaml asks for it (daily, or
   # weekly on Mondays), so data their Dockerfile downloads stays current. UTC,
