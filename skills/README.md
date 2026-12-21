@@ -42,7 +42,7 @@ When a skill calls tools from a server in this registry, the agent needs that se
 
 ## Skills in EVE
 
-When a pull request that adds or changes `skills/<name>/` is merged, the [Sync back offices](../.github/workflows/sync-backoffice.yml) workflow sends the folder to the EVE back offices, and the skill becomes available in EVE. Deleting the folder removes it. For now only the dev environment receives skills; staging and production follow. In production a new skill starts disabled, until the EVE team turns it on.
+When a pull request that adds or changes `skills/<name>/` is merged, the [Sync back offices](../.github/workflows/sync-backoffice.yml) workflow sends the folder to the EVE back offices, and the skill becomes available in EVE. Deleting the folder removes it. For now dev and staging receive skills; production follows. In production a new skill starts disabled, until the EVE team turns it on.
 
 ## Contribute
 

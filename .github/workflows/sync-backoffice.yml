@@ -114,9 +114,9 @@ jobs:
     # The back offices accept registry tokens only from this GitHub environment.
     environment: production
     env:
-      # Back offices that receive skills. Add staging and prod once they run a
-      # back office with POST /skills/sync.
-      SKILL_ENVS: dev
+      # Back offices that receive skills. Add prod once it runs a back office
+      # with POST /skills/sync (backoffice v0.0.10 or later).
+      SKILL_ENVS: dev staging
     steps:
       - uses: actions/checkout@v4
         with:

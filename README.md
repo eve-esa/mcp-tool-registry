@@ -113,7 +113,7 @@ For what MCP is, and how an agent calls a tool, see the [MCP Handbook](docs/mcp-
 ## Deployment and early access
 
 Servers merged into `main` are deployed automatically to AWS Bedrock AgentCore, where the EVE agent uses them.
-Merged skills are sent to the EVE back offices by the [Sync back offices](.github/workflows/sync-backoffice.yml) workflow; for now only dev receives them.
+Merged skills are sent to the EVE back offices by the [Sync back offices](.github/workflows/sync-backoffice.yml) workflow; for now dev and staging receive them.
 If you want early access to the hosted servers before they are public, write to **eve@picampus-school.com**.
 
 ## Earth Virtual Expert (EVE)
