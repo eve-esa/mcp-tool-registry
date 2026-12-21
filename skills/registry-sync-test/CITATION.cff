@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: If you use this skill, please cite it using the metadata from this file.
+type: software
+title: Registry sync test
+authors:
+  - given-names: Antonio
+    family-names: Lopez
+    alias: Lopez-Antonio
+license: Apache-2.0
