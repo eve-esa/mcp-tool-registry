@@ -8,7 +8,7 @@ Every skill here follows the open [Agent Skills](https://agentskills.io/specific
 
 | Skill | What it does | Servers it uses |
 |---|---|---|
-| | No skills yet. [Add the first one](CONTRIBUTING.md). | |
+| [`burn-severity`](burn-severity) | Assess wildfire burn severity (dNBR/NBR severity classes, approximate area per class) from EFFIS burnt-area perimeters and Sentinel-2 metrics | `effis` |
 
 ## Layout
 
