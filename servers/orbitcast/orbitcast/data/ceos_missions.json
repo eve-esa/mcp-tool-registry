@@ -1,0 +1,8532 @@
+{
+ "attribution": "CEOS MIM Database, https://database.eohandbook.com (CC BY 4.0)",
+ "source": "https://ceos-capabilities.org/api",
+ "registry_as_of": "2026-10-23",
+ "downloaded_utc": "2026-12-07T15:08:15Z",
+ "missions": [
+  {
+   "mission": "3Cat Constellation",
+   "full_name": "3Cat (Cube-cat)",
+   "norad_id": 60236,
+   "status": "Operational (nominal)",
+   "agency": "UPC"
+  },
+  {
+   "mission": "ACRIMSAT",
+   "full_name": "Active Cavity Radiometer Irradiance Monitor",
+   "norad_id": 26033,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "ADEOS-II",
+   "full_name": "Advanced Earth Observing Satellite - II",
+   "aka": [
+    "Midori-2"
+   ],
+   "norad_id": 27597,
+   "status": "Mission complete",
+   "agency": "JAXA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "GLI",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "AISSat-1",
+   "full_name": "Automatic Identification System Satellite-1",
+   "norad_id": 36797,
+   "status": "Mission complete",
+   "agency": "NOSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "AISSat-2",
+   "full_name": "Automatic Identification System Satellite-2",
+   "norad_id": 40075,
+   "status": "Mission complete",
+   "agency": "NOSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "ALISIO-1",
+   "full_name": "Advanced Land-Imaging Satellite for Infrared Observations",
+   "norad_id": 58562,
+   "status": "Operational (nominal)",
+   "agency": "IACTEC"
+  },
+  {
+   "mission": "ALOS",
+   "full_name": "Advanced Land Observing Satellite",
+   "aka": [
+    "Daichi"
+   ],
+   "norad_id": 28931,
+   "status": "Mission complete",
+   "agency": "JAXA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVNIR-2",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 10.0
+    },
+    {
+     "name": "PALSAR",
+     "type": "radar",
+     "swath_km": 360,
+     "resolution_m": 7.0,
+     "incidence_deg": [
+      8.0,
+      60.0
+     ],
+     "look": "right"
+    },
+    {
+     "name": "PRISM",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 2.5
+    }
+   ]
+  },
+  {
+   "mission": "ALOS-2",
+   "full_name": "Advanced Land Observing Satellite-2",
+   "aka": [
+    "DAICHI-2"
+   ],
+   "norad_id": 39766,
+   "status": "Operational (extended)",
+   "agency": "JAXA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "PALSAR-2",
+     "type": "radar",
+     "swath_km": 490,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      8.0,
+      70.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "ALOS-4",
+   "full_name": "Advanced Land Observing Satellite-4",
+   "aka": [
+    "DAICHI-4"
+   ],
+   "norad_id": 60182,
+   "status": "Operational (nominal)",
+   "agency": "JAXA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "PALSAR-3",
+     "type": "radar",
+     "swath_km": 700,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      8.0,
+      70.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "AMAZONIA-1",
+   "full_name": "Amazonia 1",
+   "norad_id": 47699,
+   "status": "Operational (extended)",
+   "agency": "INPE",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "WFI (Amazonia-1)",
+     "type": "optical",
+     "swath_km": 740,
+     "resolution_m": 60.0
+    }
+   ]
+  },
+  {
+   "mission": "ANSER",
+   "full_name": "Advanced Nanosatellites System for Earth Observation Research",
+   "norad_id": 58018,
+   "status": "Operational (nominal)",
+   "agency": "INTA"
+  },
+  {
+   "mission": "AWS",
+   "full_name": "Arctic Weather Satellite",
+   "aka": [
+    "AWS",
+    "Arctic Weather Satellite"
+   ],
+   "norad_id": 60543,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "Aeolus",
+   "full_name": "Atmospheric Dynamics Mission (Earth Explorer Core Mission)",
+   "norad_id": 43600,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "Aqua",
+   "full_name": "Aqua (formerly EOS PM-1)",
+   "aka": [
+    "EOS PM-1"
+   ],
+   "norad_id": 27424,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MODIS",
+     "type": "optical",
+     "swath_km": 2330,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "Arctica-M N1",
+   "full_name": "Hydro-meteorological Satellite Arctica-M N1",
+   "norad_id": 47719,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSU-GS/VE",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Arctica-M N2",
+   "full_name": "Hydro-meteorological Satellite Arctica-M N2",
+   "norad_id": 58584,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSU-GS/VE",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Aura",
+   "full_name": "Aura (formerly EOS Chemistry)",
+   "aka": [
+    "EOS Chemistry"
+   ],
+   "norad_id": 28376,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "BILSAT",
+   "full_name": "BILSAT Research Satellite",
+   "norad_id": 27943,
+   "status": "Mission complete",
+   "agency": "TÜBİTAK UZAY",
+   "instruments": [
+    {
+     "name": "BILSAT VNIR Multispectral",
+     "type": "optical"
+    },
+    {
+     "name": "BILSAT VNIR Panchromatic",
+     "type": "optical"
+    },
+    {
+     "name": "COBAN",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "BIRD",
+   "full_name": "Bi-spectral Infrared Detection",
+   "norad_id": 26959,
+   "status": "Mission complete",
+   "agency": "DLR",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HSRS",
+     "type": "optical"
+    },
+    {
+     "name": "WAOSS-B",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "BJ-1",
+   "full_name": "Beijing-1 Small Satellite",
+   "norad_id": 28890,
+   "status": "Mission complete",
+   "agency": "NRSCC",
+   "instruments": [
+    {
+     "name": "MSI (BJ-1)",
+     "type": "optical",
+     "swath_km": 600,
+     "resolution_m": 32.0
+    },
+    {
+     "name": "PAN (BJ-1)",
+     "type": "optical",
+     "swath_km": 24,
+     "resolution_m": 4.0
+    }
+   ]
+  },
+  {
+   "mission": "BelKA",
+   "full_name": "Belorussian space apparatus",
+   "norad_id": 38708,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "MSS",
+     "type": "optical",
+     "swath_km": 20,
+     "resolution_m": 12.0
+    },
+    {
+     "name": "PSS",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 2.1
+    }
+   ]
+  },
+  {
+   "mission": "Biomass",
+   "full_name": "Biomass",
+   "norad_id": 63772,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "P-Band SAR",
+     "type": "radar",
+     "swath_km": 153,
+     "resolution_m": 50.0,
+     "incidence_deg": [
+      23.91,
+      32.04
+     ],
+     "look": "left"
+    }
+   ]
+  },
+  {
+   "mission": "BlackSky Constellation",
+   "full_name": "BlackSky Global Commercial Imaging Constellation",
+   "norad_id": 68098,
+   "status": "Operational (nominal)",
+   "agency": "BlackSky",
+   "instruments": [
+    {
+     "name": "SV-24",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "CALIPSO",
+   "full_name": "Cloud-Aerosol Lidar and Infrared Pathfinder Satellite Observations",
+   "norad_id": 29108,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "IIR",
+     "type": "optical",
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "WFC",
+     "type": "optical",
+     "swath_km": 61,
+     "resolution_m": 125.0
+    }
+   ]
+  },
+  {
+   "mission": "CARBONITE-1",
+   "full_name": "CARBONITE-1",
+   "aka": [
+    "CBNT-1"
+   ],
+   "norad_id": 40718,
+   "status": "Mission complete",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "CARBONITE-1 Imager",
+     "type": "optical",
+     "swath_km": 5,
+     "resolution_m": 1.5
+    }
+   ]
+  },
+  {
+   "mission": "CARBONITE-2",
+   "full_name": "CARBONITE-2",
+   "aka": [
+    "CBNT-2"
+   ],
+   "norad_id": 43115,
+   "status": "Mission complete",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "CARBONITE-2 Imager",
+     "type": "optical",
+     "swath_km": 5,
+     "resolution_m": 1.2
+    }
+   ]
+  },
+  {
+   "mission": "CARTOSAT-1",
+   "full_name": "Cartography Satellite - 1",
+   "aka": [
+    "IRS-P5"
+   ],
+   "norad_id": 28649,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "PAN (Cartosat-1)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 2.5
+    }
+   ]
+  },
+  {
+   "mission": "CARTOSAT-2",
+   "full_name": "Cartography Satellite - 2",
+   "norad_id": 29710,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "PAN (Cartosat-2)",
+     "type": "optical",
+     "swath_km": 17,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "CARTOSAT-2A",
+   "full_name": "Cartography Satellite - 2A",
+   "norad_id": 32783,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "PAN (Cartosat-2A/2B)",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "CARTOSAT-2B",
+   "full_name": "Cartography Satellite - 2B",
+   "norad_id": 36795,
+   "status": "Operational (extended)",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "PAN (Cartosat-2A/2B)",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "CARTOSAT-2C",
+   "full_name": "Cartography Satellite - 2C",
+   "norad_id": 41599,
+   "status": "Operational (extended)",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MX",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 1.6
+    },
+    {
+     "name": "PAN (Cartosat-2E)",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 0.65
+    }
+   ]
+  },
+  {
+   "mission": "CARTOSAT-2E",
+   "full_name": "Cartography Satellite - 2E",
+   "norad_id": 42767,
+   "status": "Operational (nominal)",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MX",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 1.6
+    },
+    {
+     "name": "PAN (Cartosat-2E)",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 0.65
+    }
+   ]
+  },
+  {
+   "mission": "CARTOSAT-3",
+   "full_name": "Cartography Satellite - 3",
+   "norad_id": 44804,
+   "status": "Operational (nominal)",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MX (Cartosat-3)",
+     "type": "optical",
+     "swath_km": 17,
+     "resolution_m": 1.12
+    },
+    {
+     "name": "PAN (Cartosat-3)",
+     "type": "optical",
+     "swath_km": 15,
+     "resolution_m": 0.28
+    }
+   ]
+  },
+  {
+   "mission": "CAS500-1",
+   "full_name": "Compact Advanced Satellite 500 -1",
+   "norad_id": 47932,
+   "status": "Operational (nominal)",
+   "agency": "KARI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "High Resolution Optical Sensor (CAS500-1)",
+     "type": "optical",
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "CAS500-2",
+   "full_name": "Compact Advanced Satellite 500 -2",
+   "norad_id": 69013,
+   "status": "Operational (nominal)",
+   "agency": "KAI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "High Resolution Optical Sensor (CAS500-2)",
+     "type": "optical",
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "CAS500-4",
+   "full_name": "Compact Advanced Satellite 500 -4",
+   "norad_id": 69869,
+   "status": "Commissioning",
+   "agency": "KAI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "Compact Advanced Payload Wide Swath (CAS500-4)",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "CATS-on-ISS",
+   "full_name": "International Space Station/Cloud-Aerosol Transport System",
+   "aka": [
+    "ISS/CATS"
+   ],
+   "norad_id": 25544,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "CBERS-1",
+   "full_name": "China Brazil Earth Resources Satellite - 1",
+   "norad_id": 25940,
+   "status": "Mission complete",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD",
+     "type": "optical",
+     "swath_km": 113,
+     "resolution_m": 20.0
+    },
+    {
+     "name": "IR-MSS",
+     "type": "optical"
+    },
+    {
+     "name": "WFI",
+     "type": "optical",
+     "swath_km": 890,
+     "resolution_m": 258.0
+    }
+   ]
+  },
+  {
+   "mission": "CBERS-2",
+   "full_name": "China Brazil Earth Resources Satellite - 2",
+   "norad_id": 28057,
+   "status": "Mission complete",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD",
+     "type": "optical",
+     "swath_km": 113,
+     "resolution_m": 20.0
+    },
+    {
+     "name": "IR-MSS",
+     "type": "optical"
+    },
+    {
+     "name": "WFI",
+     "type": "optical",
+     "swath_km": 890,
+     "resolution_m": 258.0
+    }
+   ]
+  },
+  {
+   "mission": "CBERS-2B",
+   "full_name": "China Brazil Earth Resources Satellite - 2B",
+   "aka": [
+    "ZY01-2B"
+   ],
+   "norad_id": 32062,
+   "status": "Mission complete",
+   "agency": "CRESDA / INPE",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD",
+     "type": "optical",
+     "swath_km": 113,
+     "resolution_m": 20.0
+    },
+    {
+     "name": "HRC",
+     "type": "optical",
+     "swath_km": 27,
+     "resolution_m": 2.5
+    },
+    {
+     "name": "WFI",
+     "type": "optical",
+     "swath_km": 890,
+     "resolution_m": 258.0
+    }
+   ]
+  },
+  {
+   "mission": "CBERS-4",
+   "full_name": "China Brazil Earth Resources Satellite - 4",
+   "aka": [
+    "ZY-01-4"
+   ],
+   "norad_id": 40336,
+   "status": "Operational (extended)",
+   "agency": "CRESDA / INPE",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "IRS",
+     "type": "optical",
+     "swath_km": 120,
+     "resolution_m": 40.0
+    },
+    {
+     "name": "MUX (CBERS-4)",
+     "type": "optical",
+     "swath_km": 120,
+     "resolution_m": 20.0
+    },
+    {
+     "name": "PAN (CBERS-4)",
+     "type": "optical",
+     "swath_km": 60,
+     "resolution_m": 5.0
+    },
+    {
+     "name": "WFI (CBERS-4)",
+     "type": "optical",
+     "swath_km": 866,
+     "resolution_m": 64.0
+    }
+   ]
+  },
+  {
+   "mission": "CBERS-4A",
+   "full_name": "China Brazil Earth Resources Satellite - 4A",
+   "aka": [
+    "ZY-01-4A"
+   ],
+   "norad_id": 44883,
+   "status": "Operational (extended)",
+   "agency": "CRESDA / INPE",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MUX (CBERS-4A)",
+     "type": "optical",
+     "swath_km": 90,
+     "resolution_m": 16.0
+    },
+    {
+     "name": "WFI (CBERS-4A)",
+     "type": "optical",
+     "swath_km": 690,
+     "resolution_m": 55.0
+    },
+    {
+     "name": "WPM",
+     "type": "optical",
+     "swath_km": 90,
+     "resolution_m": 2.0
+    }
+   ]
+  },
+  {
+   "mission": "CFOSAT",
+   "full_name": "Chinese-French Oceanic SATellite",
+   "norad_id": 43662,
+   "status": "Operational (nominal)",
+   "agency": "CNES",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "CHAMP",
+   "full_name": "Challenging Mini-Satellite Payload for Geophysical Research and Application",
+   "norad_id": 26405,
+   "status": "Mission complete",
+   "agency": "DLR"
+  },
+  {
+   "mission": "CO3D",
+   "full_name": "Constellation Optique 3D",
+   "norad_id": 64900,
+   "status": "Operational (nominal)",
+   "agency": "CNES",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "Optical Instrument (CO3D)",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "COMS",
+   "full_name": "Communications, Ocean, and Meteorological Satellit",
+   "aka": [
+    "Cheollian"
+   ],
+   "norad_id": 36744,
+   "status": "Mission complete",
+   "agency": "KMA",
+   "instruments": [
+    {
+     "name": "GOCI",
+     "type": "optical",
+     "swath_km": 1440,
+     "resolution_m": 236.0
+    },
+    {
+     "name": "MI",
+     "type": "optical",
+     "swath_km": 11000,
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "CORIOLIS",
+   "full_name": "CORIOLIS",
+   "norad_id": 27640,
+   "status": "Mission complete",
+   "agency": "DoD (USA)",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-1 FM1",
+   "full_name": "COSMIC-1 FM1",
+   "aka": [
+    "FORMOSAT-3 FM1"
+   ],
+   "norad_id": 29048,
+   "status": "Mission complete",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-1 FM2",
+   "full_name": "COSMIC-1 FM2",
+   "aka": [
+    "FORMOSAT-3 FM2"
+   ],
+   "norad_id": 29052,
+   "status": "Mission complete",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-1 FM3",
+   "full_name": "COSMIC-1 FM3",
+   "aka": [
+    "FORMOSAT-3 FM3"
+   ],
+   "norad_id": 29050,
+   "status": "Mission complete",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-1 FM4",
+   "full_name": "COSMIC-1 FM4",
+   "aka": [
+    "FORMOSAT-3 FM4"
+   ],
+   "norad_id": 29051,
+   "status": "Mission complete",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-1 FM5",
+   "full_name": "COSMIC-1 FM5",
+   "aka": [
+    "FORMOSAT-3 FM5"
+   ],
+   "norad_id": 29049,
+   "status": "Mission complete",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-1 FM6",
+   "full_name": "COSMIC-1 FM6",
+   "aka": [
+    "FORMOSAT-3 FM6"
+   ],
+   "norad_id": 29047,
+   "status": "Mission complete",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-2/FORMOSAT-7 (1)",
+   "full_name": "Constellation Observing System for Meteorology, Ionosphere, and Climate-2 / Formosa Satellite-7 (1)",
+   "aka": [
+    "FORMOSAT-7 (1)"
+   ],
+   "norad_id": 44349,
+   "status": "Operational (extended)",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-2/FORMOSAT-7 (2)",
+   "full_name": "Constellation Observing System for Meteorology, Ionosphere, and Climate-2 / Formosa Satellite-7 (2)",
+   "aka": [
+    "FORMOSAT-7 (2)"
+   ],
+   "norad_id": 44351,
+   "status": "Operational (extended)",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-2/FORMOSAT-7 (3)",
+   "full_name": "Constellation Observing System for Meteorology, Ionosphere, and Climate-2 / Formosa Satellite-7 (3)",
+   "aka": [
+    "FORMOSAT-7 (3)"
+   ],
+   "norad_id": 44343,
+   "status": "Operational (extended)",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-2/FORMOSAT-7 (4)",
+   "full_name": "Constellation Observing System for Meteorology, Ionosphere, and Climate-2 / Formosa Satellite-7 (4)",
+   "aka": [
+    "FORMOSAT-7 (4)"
+   ],
+   "norad_id": 44350,
+   "status": "Operational (extended)",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-2/FORMOSAT-7 (5)",
+   "full_name": "Constellation Observing System for Meteorology, Ionosphere, and Climate-2 / Formosa Satellite-7 (5)",
+   "aka": [
+    "FORMOSAT-7 (5)"
+   ],
+   "norad_id": 44358,
+   "status": "Operational (extended)",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMIC-2/FORMOSAT-7 (6)",
+   "full_name": "Constellation Observing System for Meteorology, Ionosphere, and Climate-2 / Formosa Satellite-7 (6)",
+   "aka": [
+    "FORMOSAT-7 (6)"
+   ],
+   "norad_id": 44353,
+   "status": "Operational (extended)",
+   "agency": "NOAA / TASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "COSMO-SkyMed 1",
+   "full_name": "COnstellation of small Satellites for Mediterranean basin Observation - 1",
+   "aka": [
+    "CSK-1"
+   ],
+   "norad_id": 31598,
+   "status": "Mission complete",
+   "agency": "ASI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR 2000",
+     "type": "radar",
+     "swath_km": 200,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      18.0,
+      59.9
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "COSMO-SkyMed 2",
+   "full_name": "COnstellation of small Satellites for Mediterranean basin Observation - 2",
+   "aka": [
+    "CSK-2"
+   ],
+   "norad_id": 32376,
+   "status": "Operational (extended)",
+   "agency": "ASI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR 2000",
+     "type": "radar",
+     "swath_km": 200,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      18.0,
+      59.9
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "COSMO-SkyMed 3",
+   "full_name": "COnstellation of small Satellites for Mediterranean basin Observation - 3",
+   "aka": [
+    "CSK-3"
+   ],
+   "norad_id": 33412,
+   "status": "Mission complete",
+   "agency": "ASI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR 2000",
+     "type": "radar",
+     "swath_km": 200,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      18.0,
+      59.9
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "COSMO-SkyMed 4",
+   "full_name": "COnstellation of small Satellites for Mediterranean basin Observation - 4",
+   "aka": [
+    "CSK-4"
+   ],
+   "norad_id": 37216,
+   "status": "Operational (extended)",
+   "agency": "ASI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR 2000",
+     "type": "radar",
+     "swath_km": 200,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      18.0,
+      59.9
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "CSES",
+   "full_name": "China Seismo-Electromagnetic Satellite",
+   "aka": [
+    "CSES"
+   ],
+   "norad_id": 43194,
+   "status": "Operational (extended)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "CSG-1",
+   "full_name": "COSMO-SkyMed Second Generation - 1",
+   "norad_id": 44873,
+   "status": "Operational (nominal)",
+   "agency": "ASI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "CSG SAR",
+     "type": "radar",
+     "swath_km": 200,
+     "resolution_m": 0.35,
+     "incidence_deg": [
+      20.0,
+      60.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "CSG-2",
+   "full_name": "COSMO-SkyMed Second Generation - 2",
+   "norad_id": 51444,
+   "status": "Operational (nominal)",
+   "agency": "ASI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "CSG SAR",
+     "type": "radar",
+     "swath_km": 200,
+     "resolution_m": 0.35,
+     "incidence_deg": [
+      20.0,
+      60.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "CSG-3",
+   "full_name": "COSMO-SkyMed Second Generation - 3",
+   "norad_id": 67304,
+   "status": "Operational (nominal)",
+   "agency": "ASI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "CSG SAR",
+     "type": "radar",
+     "swath_km": 200,
+     "resolution_m": 0.35,
+     "incidence_deg": [
+      20.0,
+      60.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "CYGNSS",
+   "full_name": "Cyclone Global Navigation Satellite System",
+   "norad_id": 41887,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "Capella Constellation",
+   "full_name": "Capella Constellation",
+   "norad_id": 57693,
+   "status": "Operational (nominal)",
+   "agency": "Capella Space",
+   "instruments": [
+    {
+     "name": "Capella X-SAR",
+     "type": "radar",
+     "swath_km": 2100,
+     "resolution_m": 0.3,
+     "incidence_deg": [
+      15.0,
+      50.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Clarity",
+   "full_name": "Clarity",
+   "norad_id": 63227,
+   "status": "Operational (nominal)",
+   "agency": "Albedo Space"
+  },
+  {
+   "mission": "CloudSat",
+   "full_name": "CloudSat",
+   "norad_id": 29107,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "CryoSat-2",
+   "full_name": "CryoSat-2",
+   "norad_id": 36508,
+   "status": "Operational (extended)",
+   "agency": "ESA"
+  },
+  {
+   "mission": "DEMETER",
+   "full_name": "Detection of Electro-Magnetic Emissions Transmitted from Earthquake Regions",
+   "norad_id": 28368,
+   "status": "Mission complete",
+   "agency": "CNES"
+  },
+  {
+   "mission": "DESIS-on-ISS",
+   "full_name": "DLR Earth Sensing Imaging Spectrometer for MUSES",
+   "norad_id": 25544,
+   "status": "Operational (extended)",
+   "agency": "DLR",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "DESIS",
+     "type": "optical",
+     "swath_km": 57,
+     "resolution_m": 79.0
+    }
+   ]
+  },
+  {
+   "mission": "DMC3",
+   "full_name": "Disaster Monitoring Constellation-3",
+   "aka": [
+    "SSTL-S1-300",
+    "TripleSat",
+    "Beijing-2 Constellation"
+   ],
+   "norad_id": 40715,
+   "status": "Operational (extended)",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSI (BJ-2)",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 4.0
+    },
+    {
+     "name": "PAN (BJ-2)",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-10",
+   "full_name": "Defense Meteorological Satellite Program F-10",
+   "norad_id": 20978,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-11",
+   "full_name": "Defense Meteorological Satellite Program F-11",
+   "norad_id": 21798,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-12",
+   "full_name": "Defense Meteorological Satellite Program F-12",
+   "norad_id": 23233,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-13",
+   "full_name": "Defense Meteorological Satellite Program F-13",
+   "norad_id": 23533,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-14",
+   "full_name": "Defense Meteorological Satellite Program F-14",
+   "norad_id": 24753,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-15",
+   "full_name": "Defense Meteorological Satellite Program F-15",
+   "norad_id": 25991,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-16",
+   "full_name": "Defense Meteorological Satellite Program F-16",
+   "norad_id": 28054,
+   "status": "Operational (extended)",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-17",
+   "full_name": "Defense Meteorological Satellite Program F-17",
+   "norad_id": 29522,
+   "status": "Operational (extended)",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-18",
+   "full_name": "Defense Meteorological Satellite Program F-18",
+   "norad_id": 35951,
+   "status": "Operational (extended)",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-19",
+   "full_name": "Defense Meteorological Satellite Program F-19",
+   "norad_id": 39630,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-7",
+   "full_name": "Defense Meteorological Satellite Program F-7",
+   "norad_id": 14506,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "DMSP F-8",
+   "full_name": "Defense Meteorological Satellite Program F-8",
+   "norad_id": 18123,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DMSP F-9",
+   "full_name": "Defense Meteorological Satellite Program F-9",
+   "norad_id": 18822,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "OLS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 560.0
+    }
+   ]
+  },
+  {
+   "mission": "DQ-1",
+   "full_name": "Daqi-1",
+   "norad_id": 52257,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "POSP",
+     "type": "optical",
+     "swath_km": 1850,
+     "resolution_m": 6400.0
+    }
+   ]
+  },
+  {
+   "mission": "DQ-2",
+   "full_name": "Daqi-2",
+   "norad_id": 68760,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "DSCOVR",
+   "full_name": "Deep Space Climate Observatory",
+   "aka": [
+    "Triana"
+   ],
+   "norad_id": 40390,
+   "status": "Operational (extended)",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "EPIC",
+     "type": "optical",
+     "resolution_m": 25000.0
+    }
+   ]
+  },
+  {
+   "mission": "Diademe 1&2",
+   "full_name": "Diademe 1&2",
+   "norad_id": 2674,
+   "status": "Operational (nominal)",
+   "agency": "CNES"
+  },
+  {
+   "mission": "Diwata-2",
+   "full_name": "Diwata-2",
+   "norad_id": 43678,
+   "status": "Operational (extended)",
+   "agency": "DOST-ASTI",
+   "instruments": [
+    {
+     "name": "HPT",
+     "type": "optical",
+     "resolution_m": 3.0
+    }
+   ]
+  },
+  {
+   "mission": "Dragonette",
+   "full_name": "Dragonette (Wyvern hyperspectral constellation on the AAC Clyde Space EPICHyper bus)",
+   "aka": [
+    "EPICHyper"
+   ],
+   "norad_id": 56225,
+   "status": "Operational (nominal)",
+   "agency": "AAC Clyde Space"
+  },
+  {
+   "mission": "DubaiSat-2",
+   "full_name": "DubaiSat-2",
+   "norad_id": 39419,
+   "status": "Mission complete",
+   "agency": "MBRSC",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HiRAIS",
+     "type": "optical",
+     "swath_km": 12,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "E1P-2",
+   "full_name": "Explorer-1 PIME-2",
+   "norad_id": 37855,
+   "status": "Mission complete",
+   "agency": "MSU Space Science and Engineering Lab",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "ECOSTRESS-on-ISS",
+   "full_name": "International Space Station/ECOsystem Spaceborne Thermal Radiometer Experiment on Space Station (ECOSTRESS)",
+   "aka": [
+    "ISS/ECOSTRESS"
+   ],
+   "norad_id": 25544,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "PHyTIR",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "EMIT-on-ISS",
+   "full_name": "International Space Station/Earth Surface Mineral Dust Source Investigation (EMIT)",
+   "aka": [
+    "ISS/EMIT"
+   ],
+   "norad_id": 25544,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "EMIT",
+     "type": "optical",
+     "swath_km": 80,
+     "resolution_m": 60.0
+    }
+   ]
+  },
+  {
+   "mission": "EOS SAT-1",
+   "full_name": "EOS SAT-1",
+   "norad_id": 55053,
+   "status": "Operational (nominal)",
+   "agency": "EOSDA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "ERBS",
+   "full_name": "Earth Radiation Budget Satellite",
+   "norad_id": 15354,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "ERS-1",
+   "full_name": "European Remote Sensing satellite - 1",
+   "norad_id": 21574,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AMI/SAR/Image",
+     "type": "radar",
+     "swath_km": 100,
+     "resolution_m": 30.0,
+     "incidence_deg": [
+      20.1,
+      25.9
+     ],
+     "look": "right"
+    },
+    {
+     "name": "AMI/SAR/Wave",
+     "type": "radar",
+     "resolution_m": 30.0,
+     "look": "right"
+    },
+    {
+     "name": "ATSR",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "ERS-2",
+   "full_name": "European Remote Sensing satellite - 2",
+   "norad_id": 23560,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AMI/SAR/Image",
+     "type": "radar",
+     "swath_km": 100,
+     "resolution_m": 30.0,
+     "incidence_deg": [
+      20.1,
+      25.9
+     ],
+     "look": "right"
+    },
+    {
+     "name": "AMI/SAR/Wave",
+     "type": "radar",
+     "resolution_m": 30.0,
+     "look": "right"
+    },
+    {
+     "name": "ATSR-2",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "ESSA-1",
+   "full_name": "Environmental Science and Services Administration - 1",
+   "norad_id": 1982,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "ESSA-2",
+   "full_name": "Environmental Science and Services Administration - 2",
+   "norad_id": 2091,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    }
+   ]
+  },
+  {
+   "mission": "ESSA-3",
+   "full_name": "Environmental Science and Services Administration - 3",
+   "norad_id": 2435,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "AVCS",
+     "type": "optical",
+     "swath_km": 3500,
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "ESSA-4",
+   "full_name": "Environmental Science and Services Administration - 4",
+   "norad_id": 2657,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    }
+   ]
+  },
+  {
+   "mission": "ESSA-5",
+   "full_name": "Environmental Science and Services Administration - 5",
+   "norad_id": 2757,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "AVCS",
+     "type": "optical",
+     "swath_km": 3500,
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "ESSA-6",
+   "full_name": "Environmental Science and Services Administration - 6",
+   "norad_id": 3035,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    }
+   ]
+  },
+  {
+   "mission": "ESSA-7",
+   "full_name": "Environmental Science and Services Administration - 7",
+   "norad_id": 3345,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "AVCS",
+     "type": "optical",
+     "swath_km": 3500,
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "ESSA-8",
+   "full_name": "Environmental Science and Services Administration - 8",
+   "norad_id": 3615,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    }
+   ]
+  },
+  {
+   "mission": "ESSA-9",
+   "full_name": "Environmental Science and Services Administration - 9",
+   "norad_id": 3764,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "AVCS",
+     "type": "optical",
+     "swath_km": 3500,
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "EWS-G1",
+   "full_name": "Electro-optical Infrared Weather System Geostationary - 1",
+   "aka": [
+    "GOES-N",
+    "GOES-13"
+   ],
+   "norad_id": 29155,
+   "status": "Mission complete",
+   "agency": "USSF",
+   "instruments": [
+    {
+     "name": "Imager",
+     "type": "optical",
+     "resolution_m": 10000.0
+    }
+   ]
+  },
+  {
+   "mission": "EWS-G2",
+   "full_name": "Electro-optical Infrared Weather System Geostationary - 2",
+   "aka": [
+    "GOES-15",
+    "GOES-P"
+   ],
+   "norad_id": 36411,
+   "status": "Operational (extended)",
+   "agency": "USSF",
+   "instruments": [
+    {
+     "name": "Imager",
+     "type": "optical",
+     "resolution_m": 10000.0
+    }
+   ]
+  },
+  {
+   "mission": "EWS-G3",
+   "full_name": "Electro-optical Infrared Weather System Geostationary - 3",
+   "aka": [
+    "GOES-O",
+    "GOES-14"
+   ],
+   "norad_id": 35491,
+   "status": "Operational (extended)",
+   "agency": "USSF",
+   "instruments": [
+    {
+     "name": "Imager",
+     "type": "optical",
+     "resolution_m": 10000.0
+    }
+   ]
+  },
+  {
+   "mission": "EagleEye",
+   "full_name": "EagleEye",
+   "norad_id": 60508,
+   "status": "Mission complete",
+   "agency": "Creotech Instruments S.A. ",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "Eaglet-II",
+   "full_name": "Eaglet-II - Constellation (IRIDE)",
+   "aka": [
+    "IRIDE-MS1-EAGLET2 "
+   ],
+   "norad_id": 66695,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "Optical imager (Eaglet-II)",
+     "type": "optical",
+     "swath_km": 18,
+     "resolution_m": 2.0
+    }
+   ]
+  },
+  {
+   "mission": "EarthCARE",
+   "full_name": "EarthCARE",
+   "norad_id": 59908,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MSI (EarthCARE)",
+     "type": "optical",
+     "swath_km": 150,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "EarthDaily",
+   "full_name": "EarthDaily Constellation",
+   "norad_id": 69884,
+   "status": "Operational (nominal)",
+   "agency": "EarthDaily",
+   "instruments": [
+    {
+     "name": "EarthDaily Imager",
+     "type": "optical",
+     "resolution_m": 5.0
+    }
+   ]
+  },
+  {
+   "mission": "Elektro-L N1",
+   "full_name": "Geostationary Operational Meteorological Satellite",
+   "norad_id": 37344,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "MSU-GS",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Elektro-L N2",
+   "full_name": "Geostationary Operational Meteorological Satellite",
+   "norad_id": 41105,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "MSU-GS",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Elektro-L N3",
+   "full_name": "Geostationary Operational Meteorological Satellite",
+   "norad_id": 44903,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "MSU-GS",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Elektro-L N4",
+   "full_name": "Geostationary Operational Meteorological Satellite",
+   "norad_id": 55506,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "MSU-GS",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Elektro-L N5",
+   "full_name": "Geostationary Operational Meteorological Satellite",
+   "norad_id": 67756,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "MSU-GS",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "EnMAP",
+   "full_name": "Environmental Mapping & Analysis Program",
+   "norad_id": 52159,
+   "status": "Operational (extended)",
+   "agency": "DLR",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HSI",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 30.0
+    }
+   ]
+  },
+  {
+   "mission": "Envisat",
+   "full_name": "Environmental Satellite",
+   "norad_id": 27386,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AATSR",
+     "type": "optical",
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "ASAR",
+     "type": "radar",
+     "swath_km": 493,
+     "resolution_m": 30.0,
+     "incidence_deg": [
+      14.1,
+      45.3
+     ],
+     "look": "right"
+    },
+    {
+     "name": "ASAR (image mode)",
+     "type": "radar",
+     "look": "right"
+    },
+    {
+     "name": "ASAR (wave mode)",
+     "type": "radar",
+     "look": "right"
+    },
+    {
+     "name": "MERIS",
+     "type": "optical",
+     "resolution_m": 260.0
+    }
+   ]
+  },
+  {
+   "mission": "Eycore-1",
+   "full_name": "Eycore-1",
+   "norad_id": 69011,
+   "status": "Operational (nominal)",
+   "agency": "Eycore"
+  },
+  {
+   "mission": "FLEX",
+   "full_name": "FLuorescence EXplorer",
+   "norad_id": 100689,
+   "status": "Commissioning",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "FLORIS",
+     "type": "optical",
+     "swath_km": 150,
+     "resolution_m": 300.0
+    }
+   ]
+  },
+  {
+   "mission": "FORMOSAT-2",
+   "full_name": "FORMOSA Satellite No. 2",
+   "norad_id": 28254,
+   "status": "Mission complete",
+   "agency": "TASA",
+   "instruments": [
+    {
+     "name": "MS",
+     "type": "optical",
+     "swath_km": 24,
+     "resolution_m": 8.0
+    },
+    {
+     "name": "PAN (FORMOSAT)",
+     "type": "optical",
+     "swath_km": 24,
+     "resolution_m": 2.0
+    }
+   ]
+  },
+  {
+   "mission": "FORMOSAT-5",
+   "full_name": "FORMOSAT-5",
+   "norad_id": 42920,
+   "status": "Operational (extended)",
+   "agency": "TASA",
+   "instruments": [
+    {
+     "name": "RSI",
+     "type": "optical",
+     "swath_km": 24,
+     "resolution_m": 2.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-1A",
+   "full_name": "FY-1A Polar-orbiting Meteorological Satellite",
+   "norad_id": 19467,
+   "status": "Mission complete",
+   "agency": "CAST",
+   "instruments": [
+    {
+     "name": "MVISR (5 channels)",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "FY-1B",
+   "full_name": "FY-1B Polar-orbiting Meteorological Satellite",
+   "norad_id": 20788,
+   "status": "Mission complete",
+   "agency": "CAST",
+   "instruments": [
+    {
+     "name": "MVISR (5 channels)",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "FY-1D",
+   "full_name": "FY-1D Polar-orbiting Meteorological Satellite",
+   "norad_id": 27431,
+   "status": "Mission complete",
+   "agency": "NSMC-CMA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MVISR (10 channels)",
+     "type": "optical",
+     "swath_km": 3200,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-2A",
+   "full_name": "FY-2A Geostationary Meteorological Satellite",
+   "norad_id": 24834,
+   "status": "Mission complete",
+   "agency": "NRSCC",
+   "instruments": [
+    {
+     "name": "VISSR-1",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "FY-2B",
+   "full_name": "FY-2B Geostationary Meteorological Satellite",
+   "norad_id": 26382,
+   "status": "Mission complete",
+   "agency": "NRSCC",
+   "instruments": [
+    {
+     "name": "VISSR-1",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "FY-2C",
+   "full_name": "FY-2C Geostationary Meteorological Satellite",
+   "norad_id": 28451,
+   "status": "Mission complete",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "VISSR-II",
+     "type": "optical",
+     "resolution_m": 1250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-2D",
+   "full_name": "FY-2D Geostationary Meteorological Satellite",
+   "norad_id": 29640,
+   "status": "Mission complete",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "VISSR-II",
+     "type": "optical",
+     "resolution_m": 1250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-2E",
+   "full_name": "FY-2E Geostationary Meteorological Satellite",
+   "norad_id": 33463,
+   "status": "Mission complete",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "VISSR-II",
+     "type": "optical",
+     "resolution_m": 1250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-2F",
+   "full_name": "FY-2F Geostationary Meteorological Satellite",
+   "norad_id": 38049,
+   "status": "Mission complete",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "VISSR-II",
+     "type": "optical",
+     "resolution_m": 1250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-2G",
+   "full_name": "FY-2G Geostationary Meteorological Satellite",
+   "norad_id": 40367,
+   "status": "Operational (extended)",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "VISSR-II",
+     "type": "optical",
+     "resolution_m": 1250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-2H",
+   "full_name": "FY-2H Geostationary Meteorological Satellite",
+   "norad_id": 43491,
+   "status": "Operational (extended)",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "VISSR-II",
+     "type": "optical",
+     "resolution_m": 1250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-3A",
+   "full_name": "FY-3A Polar-orbiting Meteorological Satellite",
+   "norad_id": 32958,
+   "status": "Mission complete",
+   "agency": "NSMC-CMA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "IRAS",
+     "type": "optical",
+     "swath_km": 2250,
+     "resolution_m": 17000.0
+    },
+    {
+     "name": "MERSI-1",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 250.0
+    },
+    {
+     "name": "VIRR",
+     "type": "optical",
+     "swath_km": 2800,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-3B",
+   "full_name": "FY-3B Polar-orbiting Meteorological Satellite",
+   "norad_id": 37214,
+   "status": "Mission complete",
+   "agency": "NSMC-CMA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "IRAS",
+     "type": "optical",
+     "swath_km": 2250,
+     "resolution_m": 17000.0
+    },
+    {
+     "name": "MERSI-1",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 250.0
+    },
+    {
+     "name": "VIRR",
+     "type": "optical",
+     "swath_km": 2800,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-3C",
+   "full_name": "FY-3C Polar-orbiting Meteorological Satellite",
+   "norad_id": 39260,
+   "status": "Mission complete",
+   "agency": "NSMC-CMA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "IRAS",
+     "type": "optical",
+     "swath_km": 2250,
+     "resolution_m": 17000.0
+    },
+    {
+     "name": "MERSI-1",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 250.0
+    },
+    {
+     "name": "VIRR",
+     "type": "optical",
+     "swath_km": 2800,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-3D",
+   "full_name": "FY-3D Polar-orbiting Meteorological Satellite",
+   "norad_id": 43010,
+   "status": "Operational (extended)",
+   "agency": "NSMC-CMA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MERSI-2",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-3E",
+   "full_name": "FY-3E Polar-orbiting Meteorological Satellite",
+   "norad_id": 49008,
+   "status": "Operational (nominal)",
+   "agency": "NSMC-CMA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MERSI-LL",
+     "type": "optical",
+     "swath_km": 2500,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-3F",
+   "full_name": "FY-3F Polar-orbiting Meteorological Satellite",
+   "norad_id": 57490,
+   "status": "Operational (nominal)",
+   "agency": "NSMC-CMA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MERSI-3",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-3G",
+   "full_name": "FY-3 Rainfall Mission 1",
+   "aka": [
+    "FY-3G",
+    "FY-3RM-1"
+   ],
+   "norad_id": 56232,
+   "status": "Operational (nominal)",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "HAOC",
+     "type": "optical"
+    },
+    {
+     "name": "MERSI-RM",
+     "type": "optical",
+     "swath_km": 1000,
+     "resolution_m": 500.0
+    },
+    {
+     "name": "PMAI",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "FY-3H",
+   "full_name": "FY-3H Polar-orbiting Meteorological Satellite",
+   "norad_id": 65815,
+   "status": "Operational (nominal)",
+   "agency": "NSMC-CMA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MERSI-3",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-4A",
+   "full_name": "FY-4A Geostationary Meteorological Satellite",
+   "aka": [
+    "FY-4 O/A",
+    "FY-4A"
+   ],
+   "norad_id": 41882,
+   "status": "Operational (extended)",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "AGRI-I",
+     "type": "optical",
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-4B",
+   "full_name": "FY-4B Geostationary Meteorological Satellite",
+   "aka": [
+    "FY-4 O/B",
+    "FY-4B"
+   ],
+   "norad_id": 48808,
+   "status": "Operational (nominal)",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "AGRI-II",
+     "type": "optical",
+     "resolution_m": 500.0
+    },
+    {
+     "name": "GHI-1",
+     "type": "optical",
+     "resolution_m": 75.0
+    }
+   ]
+  },
+  {
+   "mission": "FY-4C",
+   "full_name": "FY-4C Geostationary Meteorological Satellite",
+   "aka": [
+    "FY-4 O/C",
+    "FY-4C"
+   ],
+   "norad_id": 67246,
+   "status": "Operational (nominal)",
+   "agency": "NSMC-CMA",
+   "instruments": [
+    {
+     "name": "AGRI-III",
+     "type": "optical",
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "FedSat",
+   "full_name": "Federation Satellite",
+   "norad_id": 27598,
+   "status": "Mission complete",
+   "agency": "CSIRO",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "Federated Satellite Systems",
+   "full_name": "FSSCat",
+   "aka": [
+    "FSSCat"
+   ],
+   "norad_id": 46292,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "HyperScout-2",
+     "type": "optical",
+     "swath_km": 310,
+     "resolution_m": 75.0
+    },
+    {
+     "name": "Phisat-1",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "FireBIRD 1 (TET-1)",
+   "full_name": "Technologie-Erprobungsträger 1 / Technology Experiment Carrier 1 (TET-1)",
+   "aka": [
+    "TET-1"
+   ],
+   "norad_id": 38710,
+   "status": "Mission complete",
+   "agency": "DLR",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "HSRS (FireBIRD 1 (TET-1))",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "FireBIRD 2 (BIROS)",
+   "full_name": "Bispectral InfraRed Optical System (BIROS)",
+   "aka": [
+    "BIROS"
+   ],
+   "norad_id": 41604,
+   "status": "Mission complete",
+   "agency": "DLR",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "FireSat Constellation",
+   "full_name": "FireSat Constellation",
+   "norad_id": 69873,
+   "status": "Operational (nominal)",
+   "agency": "EFA",
+   "instruments": [
+    {
+     "name": "Quickbeam",
+     "type": "optical",
+     "swath_km": 1500,
+     "resolution_m": 5.0
+    }
+   ]
+  },
+  {
+   "mission": "Forest",
+   "full_name": "Forest",
+   "norad_id": 62682,
+   "status": "Operational (nominal)",
+   "agency": "OroraTech"
+  },
+  {
+   "mission": "GARAI",
+   "full_name": "GARAI",
+   "norad_id": 62635,
+   "status": "Operational (nominal)",
+   "agency": "SATLANTIS"
+  },
+  {
+   "mission": "GCOM-C",
+   "full_name": "Global Change Observation Mission-Climate",
+   "aka": [
+    "Shikisai"
+   ],
+   "norad_id": 43065,
+   "status": "Operational (extended)",
+   "agency": "JAXA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "SGLI",
+     "type": "optical",
+     "swath_km": 1400,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "GCOM-W",
+   "full_name": "Global Change Observation Mission-Water",
+   "aka": [
+    "Shizuku"
+   ],
+   "norad_id": 38337,
+   "status": "Operational (extended)",
+   "agency": "JAXA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "GEDI-on-ISS",
+   "full_name": "International Space Station/Global Ecosystem Dynamics Investigation (GEDI) Lidar",
+   "aka": [
+    "ISS/GEDI"
+   ],
+   "norad_id": 25544,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "GEI-SAT Precursor",
+   "full_name": "GEI-SAT Precursor",
+   "norad_id": 56934,
+   "status": "Operational (nominal)",
+   "agency": "SATLANTIS"
+  },
+  {
+   "mission": "GEO-KOMPSAT-2A",
+   "full_name": "Geostationary Earth Orbit - Korea Multi-Purpose Satellite - 2A",
+   "aka": [
+    "Cheollian-2A"
+   ],
+   "norad_id": 43823,
+   "status": "Operational (nominal)",
+   "agency": "KMA",
+   "instruments": [
+    {
+     "name": "AMI",
+     "type": "optical",
+     "swath_km": 22000,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "GEO-KOMPSAT-2B",
+   "full_name": "Geostationary Korea Multi-Purpose Satellite-2B",
+   "aka": [
+    "Cheollian-2B"
+   ],
+   "norad_id": 45246,
+   "status": "Operational (nominal)",
+   "agency": "KARI",
+   "instruments": [
+    {
+     "name": "Advanced GOCI",
+     "type": "optical",
+     "swath_km": 2500,
+     "resolution_m": 236.0
+    }
+   ]
+  },
+  {
+   "mission": "GEOSAT-1",
+   "full_name": "GEOSAT-1",
+   "aka": [
+    "Deimos-1",
+    "Disaster Monitoring Constellation 1"
+   ],
+   "norad_id": 35681,
+   "status": "Operational (extended)",
+   "agency": "GEOSAT",
+   "instruments": [
+    {
+     "name": "MS",
+     "type": "optical",
+     "swath_km": 600,
+     "resolution_m": 22.0
+    },
+    {
+     "name": "SLIM-6-22",
+     "type": "optical",
+     "swath_km": 638,
+     "resolution_m": 22.0
+    }
+   ]
+  },
+  {
+   "mission": "GF-1",
+   "full_name": "Gaofen-1",
+   "norad_id": 39150,
+   "status": "Operational (extended)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MUX (GF-1)",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 6.0
+    },
+    {
+     "name": "PAN (GF-1)",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 5.0
+    },
+    {
+     "name": "PMS",
+     "type": "optical"
+    },
+    {
+     "name": "WFV",
+     "type": "optical",
+     "swath_km": 800,
+     "resolution_m": 16.0
+    }
+   ]
+  },
+  {
+   "mission": "GF-10",
+   "full_name": "Gaofen-10",
+   "norad_id": 44622,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "GF-11",
+   "full_name": "Gaofen-11",
+   "norad_id": 43585,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "GF-12",
+   "full_name": "Gaofen-12",
+   "norad_id": 44819,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "C-SAR",
+     "type": "radar",
+     "swath_km": 650,
+     "resolution_m": 500.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "GF-13",
+   "full_name": "Gaofen-13",
+   "norad_id": 46610,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "instruments": [
+    {
+     "name": "MWIR (GF-4)",
+     "type": "optical",
+     "swath_km": 400,
+     "resolution_m": 400.0
+    }
+   ]
+  },
+  {
+   "mission": "GF-14",
+   "full_name": "Gaofen-14",
+   "norad_id": 47231,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "GF-2",
+   "full_name": "Gaofen-2",
+   "norad_id": 40118,
+   "status": "Operational (extended)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MUX (GF-2)",
+     "type": "optical",
+     "swath_km": 45,
+     "resolution_m": 6.0
+    },
+    {
+     "name": "PAN (GF-2)",
+     "type": "optical",
+     "swath_km": 45,
+     "resolution_m": 5.0
+    },
+    {
+     "name": "PMS-2",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "GF-3",
+   "full_name": "Gaofen-3",
+   "norad_id": 41727,
+   "status": "Operational (extended)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "C-SAR",
+     "type": "radar",
+     "swath_km": 650,
+     "resolution_m": 500.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "GF-3 (02)",
+   "full_name": "Gaofen-3 (02)",
+   "aka": [
+    "CSAR-01"
+   ],
+   "norad_id": 49495,
+   "status": "Operational (nominal)",
+   "agency": "NSOAS",
+   "instruments": [
+    {
+     "name": "WSAR",
+     "type": "radar",
+     "swath_km": 150,
+     "resolution_m": 1.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "GF-3 (03)",
+   "full_name": "Gaofen-3 (03)",
+   "aka": [
+    "CSAR-02"
+   ],
+   "norad_id": 52200,
+   "status": "Operational (nominal)",
+   "agency": "NSOAS",
+   "instruments": [
+    {
+     "name": "C-band SAR (GF-3C)",
+     "type": "radar",
+     "swath_km": 650,
+     "resolution_m": 1.0,
+     "look": "right"
+    },
+    {
+     "name": "WSAR",
+     "type": "radar",
+     "swath_km": 150,
+     "resolution_m": 1.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "GF-4",
+   "full_name": "Gaofen-4",
+   "norad_id": 41194,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "instruments": [
+    {
+     "name": "MWIR (GF-4)",
+     "type": "optical",
+     "swath_km": 400,
+     "resolution_m": 400.0
+    },
+    {
+     "name": "VNIR (GF-4)",
+     "type": "optical",
+     "swath_km": 400,
+     "resolution_m": 50.0
+    }
+   ]
+  },
+  {
+   "mission": "GF-5",
+   "full_name": "Gaofen-5",
+   "norad_id": 43461,
+   "status": "Operational (extended)",
+   "agency": "CNSA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AHSI",
+     "type": "optical",
+     "resolution_m": 30.0
+    },
+    {
+     "name": "DPC",
+     "type": "optical"
+    },
+    {
+     "name": "EMI",
+     "type": "optical",
+     "swath_km": 48
+    }
+   ]
+  },
+  {
+   "mission": "GF-6",
+   "full_name": "Gaofen-6",
+   "norad_id": 43484,
+   "status": "Operational (nominal)",
+   "agency": "CNSA",
+   "instruments": [
+    {
+     "name": "WFV",
+     "type": "optical",
+     "swath_km": 800,
+     "resolution_m": 16.0
+    }
+   ]
+  },
+  {
+   "mission": "GF-7",
+   "full_name": "Gaofen-7",
+   "norad_id": 44703,
+   "status": "Operational (nominal)",
+   "agency": "CNSA"
+  },
+  {
+   "mission": "GF-8",
+   "full_name": "Gaofen-8",
+   "norad_id": 40701,
+   "status": "Operational (nominal)",
+   "agency": "CNSA"
+  },
+  {
+   "mission": "GF-9",
+   "full_name": "Gaofen-9",
+   "norad_id": 40894,
+   "status": "Operational (nominal)",
+   "agency": "CNSA"
+  },
+  {
+   "mission": "GFO",
+   "full_name": "GEOSat Follow-on",
+   "norad_id": 25157,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "GHGSat Constellation",
+   "full_name": "Greenhouse Gas Satellite Constellation",
+   "aka": [
+    "ghgsat-c1",
+    "ghgsat-c10",
+    "ghgsat-c11",
+    "ghgsat-c12",
+    "ghgsat-c13",
+    "ghgsat-c14",
+    "ghgsat-c15",
+    "ghgsat-c2",
+    "ghgsat-c3",
+    "ghgsat-c4",
+    "ghgsat-c5",
+    "ghgsat-c6",
+    "ghgsat-c7",
+    "ghgsat-c8",
+    "ghgsat-c9"
+   ],
+   "norad_id": 46278,
+   "status": "Operational (nominal)",
+   "agency": "GHGSat",
+   "instruments": [
+    {
+     "name": "VIS",
+     "type": "optical",
+     "swath_km": 35,
+     "resolution_m": 30.0
+    }
+   ]
+  },
+  {
+   "mission": "GHGSat-D (Claire)",
+   "full_name": "Greenhouse Gas Satellite - Demonstrator (Claire)",
+   "norad_id": 41602,
+   "status": "Mission complete",
+   "agency": "GHGSat",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "C&A (Demo)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 150.0
+    }
+   ]
+  },
+  {
+   "mission": "GHOSt Constellation",
+   "full_name": "Global Hyperspectral Observation Constellation",
+   "norad_id": 56195,
+   "status": "Operational (nominal)",
+   "agency": "Orbital Sidekick"
+  },
+  {
+   "mission": "GMS-3",
+   "full_name": "Geostationary Meteorological Satellite",
+   "norad_id": 15152,
+   "status": "Mission complete",
+   "agency": "JAXA"
+  },
+  {
+   "mission": "GOCE",
+   "full_name": "Gravity Field and Steady-State Ocean Circulation Explorer",
+   "norad_id": 34602,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "GOES-1",
+   "full_name": "Geostationary Operational Environmental Satellite - 1",
+   "norad_id": 8366,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "VISSR",
+     "type": "optical",
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-10",
+   "full_name": "Geostationary Operational Environmental Satellite - 10",
+   "norad_id": 24786,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "Imager",
+     "type": "optical",
+     "resolution_m": 10000.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-11",
+   "full_name": "Geostationary Operational Environmental Satellite - 11",
+   "norad_id": 26352,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "Imager",
+     "type": "optical",
+     "resolution_m": 10000.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-12",
+   "full_name": "Geostationary Operational Environmental Satellite - 12",
+   "norad_id": 26871,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "Imager",
+     "type": "optical",
+     "resolution_m": 10000.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-16",
+   "full_name": "Geostationary Operational Environmental Satellite - 16",
+   "aka": [
+    "GOES-R"
+   ],
+   "norad_id": 41866,
+   "status": "Operational (extended)",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "ABI",
+     "type": "optical",
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-17",
+   "full_name": "Geostationary Operational Environmental Satellite - 17",
+   "aka": [
+    "GOES-S"
+   ],
+   "norad_id": 43226,
+   "status": "Operational (extended)",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "ABI",
+     "type": "optical",
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-18",
+   "full_name": "Geostationary Operational Environmental Satellite - 18",
+   "aka": [
+    "GOES-T"
+   ],
+   "norad_id": 51850,
+   "status": "Operational (nominal)",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "ABI",
+     "type": "optical",
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-19",
+   "full_name": "Geostationary Operational Environmental Satellite - 19",
+   "aka": [
+    "GOES-U"
+   ],
+   "norad_id": 60133,
+   "status": "Operational (nominal)",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "ABI",
+     "type": "optical",
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-2",
+   "full_name": "Geostationary Operational Environmental Satellite - 2",
+   "norad_id": 10061,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "VISSR",
+     "type": "optical",
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-3",
+   "full_name": "Geostationary Operational Environmental Satellite - 3",
+   "norad_id": 10953,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "VISSR",
+     "type": "optical",
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-4",
+   "full_name": "Geostationary Operational Environmental Satellite - 4",
+   "norad_id": 11964,
+   "status": "Mission complete",
+   "agency": "NOAA"
+  },
+  {
+   "mission": "GOES-5",
+   "full_name": "Geostationary Operational Environmental Satellite - 5",
+   "norad_id": 12472,
+   "status": "Mission complete",
+   "agency": "NOAA"
+  },
+  {
+   "mission": "GOES-6",
+   "full_name": "Geostationary Operational Environmental Satellite - 6",
+   "norad_id": 14050,
+   "status": "Mission complete",
+   "agency": "NOAA"
+  },
+  {
+   "mission": "GOES-7",
+   "full_name": "Geostationary Operational Environmental Satellite - 7",
+   "norad_id": 17561,
+   "status": "Mission complete",
+   "agency": "NOAA"
+  },
+  {
+   "mission": "GOES-8",
+   "full_name": "Geostationary Operational Environmental Satellite - 8",
+   "norad_id": 23051,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "Imager",
+     "type": "optical",
+     "resolution_m": 10000.0
+    }
+   ]
+  },
+  {
+   "mission": "GOES-9",
+   "full_name": "Geostationary Operational Environmental Satellite - 9",
+   "norad_id": 23581,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "Imager",
+     "type": "optical",
+     "resolution_m": 10000.0
+    }
+   ]
+  },
+  {
+   "mission": "GOMX4",
+   "full_name": "GomSpace Express-4: GOMX-4A and GOMX-4B (Ulloriaq)",
+   "norad_id": 43196,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HyperScout",
+     "type": "optical",
+     "swath_km": 200,
+     "resolution_m": 70.0
+    }
+   ]
+  },
+  {
+   "mission": "GOSAT",
+   "full_name": "Greenhouse gases Observing SATellite",
+   "aka": [
+    "Ibuki"
+   ],
+   "norad_id": 33492,
+   "status": "Operational (extended)",
+   "agency": "JAXA / MOE (Japan) / NIES (Japan)",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "GOSAT-2",
+   "full_name": "Greenhouse gases Observing SATellite-2",
+   "aka": [
+    "Ibuki-2"
+   ],
+   "norad_id": 43672,
+   "status": "Operational (extended)",
+   "agency": "JAXA / MOE (Japan) / NIES (Japan)",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "GOSAT-GW",
+   "full_name": "Global Observing SATellite for Greenhouse gases and Water cycle",
+   "aka": [
+    "Ibuki GW"
+   ],
+   "norad_id": 64694,
+   "status": "Operational (nominal)",
+   "agency": "JAXA / MOE (Japan) / NIES (Japan)",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "GPM Core",
+   "full_name": "Global Precipitation Measurement Mission Core spacecraft",
+   "norad_id": 39574,
+   "status": "Operational (extended)",
+   "agency": "NASA"
+  },
+  {
+   "mission": "GRACE",
+   "full_name": "Gravity Recovery and Climate Experiment",
+   "norad_id": 27391,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "GRACE-FO",
+   "full_name": "Gravity Recovery and Climate Experiment - Follow-on",
+   "norad_id": 43476,
+   "status": "Operational (nominal)",
+   "agency": "NASA"
+  },
+  {
+   "mission": "Goumang",
+   "full_name": "Goumang",
+   "norad_id": 53346,
+   "status": "Operational (nominal)",
+   "agency": "CAST",
+   "instruments": [
+    {
+     "name": "Hyperspectral Detector",
+     "type": "optical"
+    },
+    {
+     "name": "Multi-Angle Multi-Spectral Camera",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "HEIST-on-ISS",
+   "full_name": "Hyperspectral Earth Imaging System Trial",
+   "norad_id": 25544,
+   "status": "Mission complete",
+   "agency": "Orbital Sidekick"
+  },
+  {
+   "mission": "HEO",
+   "full_name": "Hawk for Earth Observation - Constellation (IRIDE)",
+   "aka": [
+    "IRIDE-MS2-HEO"
+   ],
+   "norad_id": 62697,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "Optical imager (HEO)",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 3.0
+    }
+   ]
+  },
+  {
+   "mission": "HICO-on-ISS",
+   "full_name": "International Space Station/Hyperspectral Imager for the Coastal Ocean",
+   "norad_id": 25544,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "HICO",
+     "type": "optical",
+     "resolution_m": 90.0
+    }
+   ]
+  },
+  {
+   "mission": "HJ-1A",
+   "full_name": "Huan Jing-1A",
+   "norad_id": 33320,
+   "status": "Mission complete",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD (HJ)",
+     "type": "optical",
+     "swath_km": 720,
+     "resolution_m": 30.0
+    },
+    {
+     "name": "HSI (HJ-1A)",
+     "type": "optical",
+     "swath_km": 50,
+     "resolution_m": 100.0
+    }
+   ]
+  },
+  {
+   "mission": "HJ-1B",
+   "full_name": "Huan Jing-1B",
+   "norad_id": 33321,
+   "status": "Mission complete",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD (HJ)",
+     "type": "optical",
+     "swath_km": 720,
+     "resolution_m": 30.0
+    },
+    {
+     "name": "IR (HJ-1B)",
+     "type": "optical",
+     "swath_km": 720,
+     "resolution_m": 150.0
+    }
+   ]
+  },
+  {
+   "mission": "HJ-1C",
+   "full_name": "Huan Jing-1C",
+   "norad_id": 38997,
+   "status": "Mission complete",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "S-Band SAR",
+     "type": "radar",
+     "swath_km": 100,
+     "resolution_m": 20.0,
+     "incidence_deg": [
+      25.0,
+      47.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "HJ-2A",
+   "full_name": "Huan Jing-2A",
+   "norad_id": 46478,
+   "status": "Operational (nominal)",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HSI-2 (HJ-2A)",
+     "type": "optical",
+     "swath_km": 50,
+     "resolution_m": 100.0
+    },
+    {
+     "name": "IRMSS-2 (HJ-2)",
+     "type": "optical",
+     "swath_km": 720,
+     "resolution_m": 150.0
+    },
+    {
+     "name": "WVC-2",
+     "type": "optical",
+     "swath_km": 720,
+     "resolution_m": 30.0
+    }
+   ]
+  },
+  {
+   "mission": "HJ-2B",
+   "full_name": "Huan Jing-2B",
+   "norad_id": 46479,
+   "status": "Operational (nominal)",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HSI-2 (HJ-2A)",
+     "type": "optical",
+     "swath_km": 50,
+     "resolution_m": 100.0
+    },
+    {
+     "name": "IRMSS-2 (HJ-2)",
+     "type": "optical",
+     "swath_km": 720,
+     "resolution_m": 150.0
+    },
+    {
+     "name": "WVC-2",
+     "type": "optical",
+     "swath_km": 720,
+     "resolution_m": 30.0
+    }
+   ]
+  },
+  {
+   "mission": "HJ-2E",
+   "full_name": "Huan Jing",
+   "norad_id": 54035,
+   "status": "Operational (nominal)",
+   "agency": "CRESDA",
+   "instruments": [
+    {
+     "name": "S-Band SAR (HJ-2)",
+     "type": "radar",
+     "swath_km": 100,
+     "resolution_m": 5.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "HJ-2F",
+   "full_name": "Huan Jing",
+   "norad_id": 57519,
+   "status": "Operational (nominal)",
+   "agency": "CRESDA",
+   "instruments": [
+    {
+     "name": "S-Band SAR (HJ-2)",
+     "type": "radar",
+     "swath_km": 100,
+     "resolution_m": 5.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "HORACIO",
+   "full_name": "HORACIO",
+   "norad_id": 59098,
+   "status": "Operational (nominal)",
+   "agency": "SATLANTIS"
+  },
+  {
+   "mission": "HRMIS",
+   "full_name": "High Resolution Multi-mode Imaging Satellite",
+   "norad_id": 45856,
+   "status": "Operational (nominal)",
+   "agency": "CAST",
+   "instruments": [
+    {
+     "name": "HRC(HRMIS)",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "HY-1A",
+   "full_name": "Ocean color satellite A",
+   "norad_id": 27430,
+   "status": "Mission complete",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "COCTS",
+     "type": "optical"
+    },
+    {
+     "name": "CZI",
+     "type": "optical",
+     "swath_km": 500,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "HY-1B",
+   "full_name": "Ocean color satellite B",
+   "norad_id": 31113,
+   "status": "Mission complete",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "COCTS",
+     "type": "optical"
+    },
+    {
+     "name": "CZI",
+     "type": "optical",
+     "swath_km": 500,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "HY-1C",
+   "full_name": "Ocean color satellite C",
+   "aka": [
+    "Ocean color and temperature satellite C"
+   ],
+   "norad_id": 43609,
+   "status": "Operational (nominal)",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "COCTS",
+     "type": "optical"
+    },
+    {
+     "name": "CZI",
+     "type": "optical",
+     "swath_km": 500,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "HY-1D",
+   "full_name": "Ocean color satellite D",
+   "aka": [
+    "Ocean color and temperature satellite D"
+   ],
+   "norad_id": 45721,
+   "status": "Operational (nominal)",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "COCTS",
+     "type": "optical"
+    },
+    {
+     "name": "CZI",
+     "type": "optical",
+     "swath_km": 500,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "HY-1E",
+   "full_name": "Ocean color satellite E",
+   "aka": [
+    "HY-3A (Ocean Colour)"
+   ],
+   "norad_id": 58349,
+   "status": "Operational (nominal)",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "COCTS",
+     "type": "optical"
+    },
+    {
+     "name": "CZI",
+     "type": "optical",
+     "swath_km": 500,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "HY-2A",
+   "full_name": "Ocean dynamics satellite A",
+   "norad_id": 37781,
+   "status": "Mission complete",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "HY-2B",
+   "full_name": "Ocean dynamics satellite B",
+   "norad_id": 43655,
+   "status": "Operational (extended)",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "HY-2C",
+   "full_name": "Ocean dynamics satellite C",
+   "norad_id": 46469,
+   "status": "Operational (nominal)",
+   "agency": "NSOAS"
+  },
+  {
+   "mission": "HY-2D",
+   "full_name": "Ocean dynamics satellite D",
+   "norad_id": 48621,
+   "status": "Operational (nominal)",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "HY-2E",
+   "full_name": "Ocean dynamics satellite E",
+   "norad_id": 69737,
+   "status": "Commissioning",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "HY-4A",
+   "full_name": "Hai Yang 4A",
+   "aka": [
+    "HY-2S"
+   ],
+   "norad_id": 61936,
+   "status": "Operational (nominal)",
+   "agency": "NSOAS",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "HiVE Constellation",
+   "full_name": "High-precision Versatile Ecosphere",
+   "norad_id": 62671,
+   "status": "Operational (nominal)",
+   "agency": "constellr",
+   "instruments": [
+    {
+     "name": "SWIR Imager (Constellr)",
+     "type": "optical"
+    },
+    {
+     "name": "Thermal Imager (Constellr)",
+     "type": "optical",
+     "swath_km": 110,
+     "resolution_m": 10.0
+    }
+   ]
+  },
+  {
+   "mission": "Himawari-8",
+   "full_name": "Himawari-8",
+   "norad_id": 40267,
+   "status": "Operational (nominal)",
+   "agency": "JMA",
+   "instruments": [
+    {
+     "name": "AHI",
+     "type": "optical",
+     "swath_km": 500,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "Himawari-9",
+   "full_name": "Himawari-9",
+   "norad_id": 41836,
+   "status": "Operational (nominal)",
+   "agency": "JMA",
+   "instruments": [
+    {
+     "name": "AHI",
+     "type": "optical",
+     "swath_km": 500,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "HydroGNSS",
+   "full_name": "HydroGNSS-1 and -2",
+   "aka": [
+    "Scout-2"
+   ],
+   "norad_id": 66762,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "ICESat",
+   "full_name": "Ice, Cloud, and Land Elevation Satellite",
+   "norad_id": 27642,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "ICESat-2",
+   "full_name": "Ice, Cloud, and Land Elevation Satellite 2",
+   "norad_id": 43613,
+   "status": "Operational (extended)",
+   "agency": "NASA"
+  },
+  {
+   "mission": "ICEYE",
+   "full_name": "ICEYE Constellation",
+   "norad_id": 56947,
+   "status": "Operational (nominal)",
+   "agency": "ICEYE",
+   "instruments": [
+    {
+     "name": "X-Band SAR",
+     "type": "radar",
+     "resolution_m": 0.25,
+     "incidence_deg": [
+      20.0,
+      40.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "IMS-1",
+   "full_name": "Indian Mini Satellite-1",
+   "norad_id": 32786,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HySI (IMS-1)",
+     "type": "optical",
+     "swath_km": 125,
+     "resolution_m": 505.6
+    },
+    {
+     "name": "MxT",
+     "type": "optical",
+     "swath_km": 151,
+     "resolution_m": 37.0
+    }
+   ]
+  },
+  {
+   "mission": "INS-2TD",
+   "full_name": "INS-2TD",
+   "norad_id": 51658,
+   "status": "Cancelled",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "INS-2TD Instrument",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "INSAT-1B",
+   "full_name": "Indian National Satellite - 1B",
+   "norad_id": 26108,
+   "status": "Mission complete",
+   "agency": "ISRO"
+  },
+  {
+   "mission": "INSAT-1C",
+   "full_name": "Indian National Satellite - 1C",
+   "norad_id": 19330,
+   "status": "Mission complete",
+   "agency": "ISRO"
+  },
+  {
+   "mission": "INSAT-1D",
+   "full_name": "Indian National Satellite - 1D",
+   "norad_id": 20643,
+   "status": "Mission complete",
+   "agency": "ISRO"
+  },
+  {
+   "mission": "INSAT-2A",
+   "full_name": "Indian National Satellite - 2A",
+   "norad_id": 22027,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "resolution_m": 2000.0
+    }
+   ]
+  },
+  {
+   "mission": "INSAT-2B",
+   "full_name": "Indian National Satellite - 2B",
+   "norad_id": 22724,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "resolution_m": 2000.0
+    }
+   ]
+  },
+  {
+   "mission": "INSAT-2C",
+   "full_name": "Indian National Satellite - 2C",
+   "norad_id": 23731,
+   "status": "Mission complete",
+   "agency": "ISRO"
+  },
+  {
+   "mission": "INSAT-2D",
+   "full_name": "Indian National Satellite - 2D",
+   "norad_id": 24820,
+   "status": "Mission complete",
+   "agency": "ISRO"
+  },
+  {
+   "mission": "INSAT-2E",
+   "full_name": "Indian National Satellite - 2E",
+   "norad_id": 25666,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "CCD camera",
+     "type": "optical",
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "resolution_m": 2000.0
+    }
+   ]
+  },
+  {
+   "mission": "INSAT-3A",
+   "full_name": "Indian National Satellite - 3A",
+   "norad_id": 27714,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "CCD camera",
+     "type": "optical",
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "resolution_m": 2000.0
+    }
+   ]
+  },
+  {
+   "mission": "INSAT-3D",
+   "full_name": "Indian National Satellite - 3D",
+   "norad_id": 39216,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "Imager (INSAT 3D)",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "INSAT-3DR",
+   "full_name": "Indian National Satellite - 3DR (repeat)",
+   "norad_id": 41752,
+   "status": "Operational (extended)",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "Imager (INSAT 3D)",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "INSAT-3DS",
+   "full_name": "Indian National Satellite - 3DS (Spare)",
+   "aka": [
+    "Indian National Satellite - 3DS"
+   ],
+   "norad_id": 58990,
+   "status": "Operational (nominal)",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "Imager (INSAT 3D)",
+     "type": "optical",
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "IRS-1A",
+   "full_name": "Indian Remote Sensing Satellite - 1A",
+   "norad_id": 18960,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "LISS-I",
+     "type": "optical"
+    },
+    {
+     "name": "LISS-II",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "IRS-1B",
+   "full_name": "Indian Remote Sensing Satellite - 1B",
+   "norad_id": 21688,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "LISS-I",
+     "type": "optical"
+    },
+    {
+     "name": "LISS-II",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "IRS-1C",
+   "full_name": "Indian Remote Sensing Satellite - 1C",
+   "norad_id": 23751,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "LISS-III (IRS)",
+     "type": "optical",
+     "swath_km": 141,
+     "resolution_m": 23.5
+    },
+    {
+     "name": "PAN (IRS-1C/1D)",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 5.8
+    },
+    {
+     "name": "WiFS",
+     "type": "optical",
+     "swath_km": 810,
+     "resolution_m": 188.0
+    }
+   ]
+  },
+  {
+   "mission": "IRS-1D",
+   "full_name": "Indian Remote Sensing Satellite - 1D",
+   "norad_id": 24971,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "LISS-III (IRS)",
+     "type": "optical",
+     "swath_km": 141,
+     "resolution_m": 23.5
+    },
+    {
+     "name": "PAN (IRS-1C/1D)",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 5.8
+    },
+    {
+     "name": "WiFS",
+     "type": "optical",
+     "swath_km": 810,
+     "resolution_m": 188.0
+    }
+   ]
+  },
+  {
+   "mission": "IRS-P2",
+   "full_name": "Indian Remote Sensing Satellite - P2",
+   "norad_id": 23323,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "LISS-II",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "IRS-P3",
+   "full_name": "Indian Remote Sensing Satellite - P3",
+   "norad_id": 23827,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MOS",
+     "type": "optical"
+    },
+    {
+     "name": "WiFS",
+     "type": "optical",
+     "swath_km": 810,
+     "resolution_m": 188.0
+    }
+   ]
+  },
+  {
+   "mission": "IRS-P4",
+   "full_name": "OCEANSAT-1",
+   "norad_id": 25758,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "OCM (Oceansat-2)",
+     "type": "optical",
+     "swath_km": 1400,
+     "resolution_m": 236.0
+    },
+    {
+     "name": "WiFS",
+     "type": "optical",
+     "swath_km": 810,
+     "resolution_m": 188.0
+    }
+   ]
+  },
+  {
+   "mission": "ISS/JEM",
+   "full_name": "International Space Station/Japanese Experiment Mo",
+   "aka": [
+    "Kibo"
+   ],
+   "norad_id": 25544,
+   "status": "Mission complete",
+   "agency": "JAXA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "Ikonos-2",
+   "full_name": "Ikonos-2",
+   "norad_id": 25919,
+   "status": "Mission complete",
+   "agency": "GeoEye",
+   "instruments": [
+    {
+     "name": "MS",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 4.0
+    },
+    {
+     "name": "PAN",
+     "type": "optical",
+     "swath_km": 11,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "Ionosphera-M N1",
+   "full_name": "Hydro-meteorological Satellite Ionosphera-M N1",
+   "norad_id": 61735,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS"
+  },
+  {
+   "mission": "Ionosphera-M N2",
+   "full_name": "Hydro-meteorological Satellite Ionosphera-M N2",
+   "norad_id": 61736,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS"
+  },
+  {
+   "mission": "Ionosphera-M N3",
+   "full_name": "Hydro-meteorological Satellite Ionosphera-M N3",
+   "norad_id": 64876,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS"
+  },
+  {
+   "mission": "Ionosphera-M N4",
+   "full_name": "Hydro-meteorological Satellite Ionosphera-M N4",
+   "norad_id": 64877,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS"
+  },
+  {
+   "mission": "JERS-1",
+   "full_name": "Japanese Earth Resource Satellite",
+   "aka": [
+    "Fuyou"
+   ],
+   "norad_id": 21867,
+   "status": "Mission complete",
+   "agency": "NASDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "L-band SAR",
+     "type": "radar",
+     "incidence_deg": [
+      32.5,
+      37.5
+     ],
+     "look": "right"
+    },
+    {
+     "name": "OPS",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "Jason-1",
+   "full_name": "Jason-1",
+   "norad_id": 26997,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "Jason-3",
+   "full_name": "Joint Altimetry Satellite Oceanography Network - 3",
+   "norad_id": 41240,
+   "status": "Operational (extended)",
+   "agency": "EUMETSAT / NOAA"
+  },
+  {
+   "mission": "KALPANA-1",
+   "full_name": "Meteorological Satellite",
+   "norad_id": 27525,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "instruments": [
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "resolution_m": 2000.0
+    }
+   ]
+  },
+  {
+   "mission": "KOMPSAT-1",
+   "full_name": "Korea Multi-Purpose Satellite 1",
+   "norad_id": 26032,
+   "status": "Mission complete",
+   "agency": "KARI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "EOC",
+     "type": "optical"
+    },
+    {
+     "name": "OSMI",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "KOMPSAT-2",
+   "full_name": "Korea Multi-Purpose Satellite -2",
+   "aka": [
+    "Arirang-2"
+   ],
+   "norad_id": 29268,
+   "status": "Mission complete",
+   "agency": "KARI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSC",
+     "type": "optical",
+     "swath_km": 15,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "KOMPSAT-3",
+   "full_name": "Korea Multi-Purpose Satellite -3",
+   "aka": [
+    "Arirang-3"
+   ],
+   "norad_id": 38338,
+   "status": "Operational (extended)",
+   "agency": "KARI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "AEISS",
+     "type": "optical",
+     "swath_km": 15,
+     "resolution_m": 0.7
+    }
+   ]
+  },
+  {
+   "mission": "KOMPSAT-3A",
+   "full_name": "Korea Multi-Purpose Satellite -3A",
+   "aka": [
+    "Arirang-3A"
+   ],
+   "norad_id": 40536,
+   "status": "Operational (extended)",
+   "agency": "KARI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "AEISS-A",
+     "type": "optical",
+     "swath_km": 15,
+     "resolution_m": 0.7
+    }
+   ]
+  },
+  {
+   "mission": "KOMPSAT-5",
+   "full_name": "Korea Multi-Purpose Satellite -5",
+   "aka": [
+    "Arirang-5"
+   ],
+   "norad_id": 39227,
+   "status": "Operational (extended)",
+   "agency": "KARI",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "COSI",
+     "type": "radar",
+     "swath_km": 100,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      20.0,
+      55.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "KOMPSAT-7",
+   "full_name": "Korea Multi-Purpose Satellite -7",
+   "aka": [
+    "Arirang-7"
+   ],
+   "norad_id": 66820,
+   "status": "Operational (nominal)",
+   "agency": "KARI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "AEISS-HR",
+     "type": "optical",
+     "swath_km": 15,
+     "resolution_m": 0.5
+    }
+   ]
+  },
+  {
+   "mission": "Kanopus-V N1",
+   "full_name": "Environmental Satellite Kanopus-V N1",
+   "norad_id": 38707,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSS",
+     "type": "optical",
+     "swath_km": 20,
+     "resolution_m": 12.0
+    },
+    {
+     "name": "PSS",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 2.1
+    }
+   ]
+  },
+  {
+   "mission": "Kanopus-V N3",
+   "full_name": "Environmental Satellite Kanopus-V N3",
+   "norad_id": 43180,
+   "status": "Operational (extended)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSS",
+     "type": "optical",
+     "swath_km": 20,
+     "resolution_m": 12.0
+    },
+    {
+     "name": "PSS",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 2.1
+    }
+   ]
+  },
+  {
+   "mission": "Kanopus-V N4",
+   "full_name": "Environmental Satellite Kanopus-V N4",
+   "norad_id": 43181,
+   "status": "Operational (extended)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSS",
+     "type": "optical",
+     "swath_km": 20,
+     "resolution_m": 12.0
+    },
+    {
+     "name": "PSS",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 2.1
+    }
+   ]
+  },
+  {
+   "mission": "Kanopus-V N5",
+   "full_name": "Environmental Satellite Kanopus-V N5",
+   "norad_id": 43876,
+   "status": "Operational (extended)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSS",
+     "type": "optical",
+     "swath_km": 20,
+     "resolution_m": 12.0
+    },
+    {
+     "name": "PSS",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 2.1
+    }
+   ]
+  },
+  {
+   "mission": "Kanopus-V N6",
+   "full_name": "Environmental Satellite Kanopus-V N6",
+   "norad_id": 43877,
+   "status": "Operational (extended)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSS",
+     "type": "optical",
+     "swath_km": 20,
+     "resolution_m": 12.0
+    },
+    {
+     "name": "PSS",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 2.1
+    }
+   ]
+  },
+  {
+   "mission": "Kanopus-V-IR",
+   "full_name": "Environmental Satellite Kanopus-V N2 IR",
+   "aka": [
+    "Kanopus-V N2"
+   ],
+   "norad_id": 42825,
+   "status": "Operational (extended)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSU-IK-SR",
+     "type": "optical",
+     "swath_km": 2000,
+     "resolution_m": 200.0
+    }
+   ]
+  },
+  {
+   "mission": "KhalifaSat",
+   "full_name": "KhalifaSat",
+   "norad_id": 43676,
+   "status": "Operational (nominal)",
+   "agency": "MBRSC",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "KHCS",
+     "type": "optical",
+     "swath_km": 12,
+     "resolution_m": 0.75
+    }
+   ]
+  },
+  {
+   "mission": "Kondor-FKA N1",
+   "full_name": "SAR Satellite Kondor-FKA N1",
+   "norad_id": 56756,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "BRLK S-range",
+     "type": "radar",
+     "swath_km": 500,
+     "resolution_m": 1.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Kondor-FKA N2",
+   "full_name": "SAR Satellite Kondor-FKA N2",
+   "norad_id": 62138,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "BRLK S-range",
+     "type": "radar",
+     "swath_km": 500,
+     "resolution_m": 1.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "LAGEOS-1",
+   "full_name": "Laser Geodynamics Satellite - 1",
+   "norad_id": 8820,
+   "status": "Operational (nominal)",
+   "agency": "NASA"
+  },
+  {
+   "mission": "LAGEOS-2",
+   "full_name": "Laser Geodynamics Satellite - 2",
+   "norad_id": 22195,
+   "status": "Operational (nominal)",
+   "agency": "ASI"
+  },
+  {
+   "mission": "LARES",
+   "full_name": "LAser RElativity Satellite",
+   "norad_id": 38077,
+   "status": "Operational (nominal)",
+   "agency": "ASI",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "LARES-2",
+   "full_name": "LAser RElativity Satellite 2",
+   "norad_id": 53105,
+   "status": "Operational (nominal)",
+   "agency": "ASI",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "LIS-on-ISS",
+   "full_name": "International Space Station/Lightning Imaging Sensor",
+   "aka": [
+    "ISS/LIS"
+   ],
+   "norad_id": 25544,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "LLITED",
+   "full_name": "Low-Latitude Ionosphere/Thermosphere Enhancements in Density",
+   "norad_id": 56219,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "Landsat 1",
+   "full_name": "Landsat 1",
+   "norad_id": 6126,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "Landsat 2",
+   "full_name": "Landsat 2",
+   "norad_id": 7615,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "Landsat 3",
+   "full_name": "Landsat 3",
+   "norad_id": 10702,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "Landsat 4",
+   "full_name": "Landsat 4",
+   "norad_id": 13367,
+   "status": "Mission complete",
+   "agency": "USGS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MSS (Landsat)",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 80.0
+    },
+    {
+     "name": "TM",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 30.0
+    }
+   ]
+  },
+  {
+   "mission": "Landsat 5",
+   "full_name": "Landsat 5",
+   "aka": [
+    "Landsat-5",
+    "L5"
+   ],
+   "norad_id": 14780,
+   "status": "Mission complete",
+   "agency": "USGS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MSS (Landsat)",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 80.0
+    },
+    {
+     "name": "TM",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 30.0
+    }
+   ]
+  },
+  {
+   "mission": "Landsat 7",
+   "full_name": "Landsat 7",
+   "aka": [
+    "Landsat-7",
+    "L7"
+   ],
+   "norad_id": 25682,
+   "status": "Mission complete",
+   "agency": "USGS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "ETM+",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 15.0
+    }
+   ]
+  },
+  {
+   "mission": "Landsat 8",
+   "full_name": "Landsat 8",
+   "aka": [
+    "Landsat-8",
+    "Landsat Data Continuity Mission (LDCM)",
+    "L8"
+   ],
+   "norad_id": 39084,
+   "status": "Operational (nominal)",
+   "agency": "USGS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "OLI",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 15.0
+    },
+    {
+     "name": "TIRS",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 100.0
+    }
+   ]
+  },
+  {
+   "mission": "Landsat 9",
+   "full_name": "Landsat 9",
+   "aka": [
+    "L9",
+    "Landsat-9"
+   ],
+   "norad_id": 49260,
+   "status": "Operational (nominal)",
+   "agency": "USGS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "OLI-2",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 15.0
+    },
+    {
+     "name": "TIRS-2",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 100.0
+    }
+   ]
+  },
+  {
+   "mission": "MANTIS",
+   "full_name": "Mission and Agile Nanosatellite for Terrestrial Imagery Services",
+   "norad_id": 58257,
+   "status": "Operational (nominal)",
+   "agency": "Open Cosmos"
+  },
+  {
+   "mission": "MDASat-1a",
+   "full_name": "MDASat-1a",
+   "norad_id": 50995,
+   "status": "Mission complete",
+   "agency": "SANSA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "MDASat-1b",
+   "full_name": "MDASat-1b",
+   "norad_id": 51050,
+   "status": "Mission complete",
+   "agency": "SANSA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "MDASat-1c",
+   "full_name": "MDASat-1c",
+   "norad_id": 51038,
+   "status": "Mission complete",
+   "agency": "SANSA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "MEGHA-TROPIQUES",
+   "full_name": "Megha-Tropiques",
+   "norad_id": 37838,
+   "status": "Mission complete",
+   "agency": "CNES",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "METOP-SG A1",
+   "full_name": "EUMETSAT Polar System - Second Generation - atmosphere sounding and imaging satellite 1",
+   "aka": [
+    "EPS-SG-A1"
+   ],
+   "norad_id": 65159,
+   "status": "Operational (nominal)",
+   "agency": "EUMETSAT",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "METimage",
+     "type": "optical",
+     "swath_km": 2700,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "MSS",
+   "full_name": "Macau Scientific Satellite",
+   "norad_id": 56731,
+   "status": "Operational (nominal)",
+   "agency": "MUST"
+  },
+  {
+   "mission": "MTG-I2 (imaging)",
+   "full_name": "Meteosat Third Generation - Imaging Satellite 2",
+   "norad_id": 100530,
+   "status": "Commissioning",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "FCI",
+     "type": "optical",
+     "swath_km": 210,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "MTSAT-1R",
+   "full_name": "Multi-functional Transport Satellite-1R",
+   "aka": [
+    "Himawari-6"
+   ],
+   "norad_id": 28622,
+   "status": "Mission complete",
+   "agency": "JMA",
+   "instruments": [
+    {
+     "name": "JAMI",
+     "type": "optical",
+     "swath_km": 168,
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "MTSAT-2",
+   "full_name": "Multi-functional Transport Satellite-2",
+   "aka": [
+    "Himawari-7"
+   ],
+   "norad_id": 28937,
+   "status": "Mission complete",
+   "agency": "JMA",
+   "instruments": [
+    {
+     "name": "IMAGER",
+     "type": "optical",
+     "swath_km": 8,
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-2 N21",
+   "full_name": "Meteor-2 N21",
+   "norad_id": 22782,
+   "status": "Mission complete",
+   "agency": "ROSHYDROMET",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MR-900B",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-3 N5",
+   "full_name": "Meteor-3 N5",
+   "norad_id": 21655,
+   "status": "Mission complete",
+   "agency": "ROSHYDROMET",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "Chaika",
+     "type": "optical"
+    },
+    {
+     "name": "MR-2000M1",
+     "type": "optical"
+    },
+    {
+     "name": "MR-900B",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-3 N7",
+   "full_name": "Meteor-3 N7",
+   "norad_id": 22969,
+   "status": "Mission complete",
+   "agency": "ROSHYDROMET",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "Klimat",
+     "type": "optical"
+    },
+    {
+     "name": "MR-2000M1",
+     "type": "optical"
+    },
+    {
+     "name": "MR-900B",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-3M",
+   "full_name": "Meteor-3M",
+   "aka": [
+    "Meteor-3M N1"
+   ],
+   "norad_id": 27001,
+   "status": "Mission complete",
+   "agency": "ROSHYDROMET",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "Klimat",
+     "type": "optical"
+    },
+    {
+     "name": "KMSS",
+     "type": "optical",
+     "swath_km": 1000,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "MR-2000M1",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-E",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-MR",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "MSU-SM",
+     "type": "optical"
+    },
+    {
+     "name": "SAR",
+     "type": "radar",
+     "swath_km": 750,
+     "resolution_m": 1.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-M N1",
+   "full_name": "Meteorological Satellite Meteor-M N1",
+   "norad_id": 35865,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "KMSS",
+     "type": "optical",
+     "swath_km": 1000,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "MSU-MR",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "Severyanin-M",
+     "type": "radar",
+     "swath_km": 450,
+     "resolution_m": 350.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-M N2",
+   "full_name": "Meteorological Satellite Meteor-M N2",
+   "norad_id": 40069,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "KMSS",
+     "type": "optical",
+     "swath_km": 1000,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "MSU-MR",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "Severyanin-M",
+     "type": "radar",
+     "swath_km": 450,
+     "resolution_m": 350.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-M N2-2",
+   "full_name": "Meteorological Satellite Meteor-M N2-2",
+   "norad_id": 44387,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "KMSS",
+     "type": "optical",
+     "swath_km": 1000,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "MSU-MR",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "Severyanin-M",
+     "type": "radar",
+     "swath_km": 450,
+     "resolution_m": 350.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-M N2-3",
+   "full_name": "Meteorological Satellite Meteor-M N2-3",
+   "norad_id": 57166,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "KMSS",
+     "type": "optical",
+     "swath_km": 1000,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "MSU-MR",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "Severyanin-M",
+     "type": "radar",
+     "swath_km": 450,
+     "resolution_m": 350.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Meteor-M N2-4",
+   "full_name": "Meteorological Satellite Meteor-M N2-4",
+   "norad_id": 59051,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "KMSS",
+     "type": "optical",
+     "swath_km": 1000,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "MSU-MR",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1000.0
+    },
+    {
+     "name": "Severyanin-M",
+     "type": "radar",
+     "swath_km": 450,
+     "resolution_m": 350.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-1",
+   "full_name": "Meteosat-1",
+   "norad_id": 10489,
+   "status": "Mission complete",
+   "agency": "ESA"
+  },
+  {
+   "mission": "Meteosat-10",
+   "full_name": "Meteosat Second Generation-3",
+   "aka": [
+    "MSG-3"
+   ],
+   "norad_id": 38552,
+   "status": "Operational (nominal)",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "SEVIRI",
+     "type": "optical",
+     "swath_km": 9,
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-11",
+   "full_name": "Meteosat Second Generation-4",
+   "aka": [
+    "MSG-4"
+   ],
+   "norad_id": 40732,
+   "status": "Operational (nominal)",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "SEVIRI",
+     "type": "optical",
+     "swath_km": 9,
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-12",
+   "full_name": "Meteosat Third Generation - Imaging Satellite 1",
+   "aka": [
+    "MTG-I1"
+   ],
+   "norad_id": 54743,
+   "status": "Operational (nominal)",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "FCI",
+     "type": "optical",
+     "swath_km": 210,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-13",
+   "full_name": "Meteosat Third Generation - Sounding Satellite 1",
+   "aka": [
+    "MTG-S1"
+   ],
+   "norad_id": 64723,
+   "status": "Operational (nominal)",
+   "agency": "EUMETSAT"
+  },
+  {
+   "mission": "Meteosat-2",
+   "full_name": "Meteosat-2",
+   "norad_id": 12544,
+   "status": "Mission complete",
+   "agency": "ESA"
+  },
+  {
+   "mission": "Meteosat-3",
+   "full_name": "Meteosat-3",
+   "norad_id": 43333,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "instruments": [
+    {
+     "name": "MVIRI",
+     "type": "optical",
+     "resolution_m": 2500.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-4",
+   "full_name": "Meteosat-4",
+   "norad_id": 19876,
+   "status": "Mission complete",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "MVIRI",
+     "type": "optical",
+     "resolution_m": 2500.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-5",
+   "full_name": "Meteosat-5",
+   "norad_id": 21140,
+   "status": "Mission complete",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "MVIRI",
+     "type": "optical",
+     "resolution_m": 2500.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-6",
+   "full_name": "Meteosat-6",
+   "norad_id": 22912,
+   "status": "Mission complete",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "MVIRI",
+     "type": "optical",
+     "resolution_m": 2500.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-7",
+   "full_name": "Meteosat-7",
+   "aka": [
+    "Meteosat Transition Programme"
+   ],
+   "norad_id": 24932,
+   "status": "Mission complete",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "MVIRI",
+     "type": "optical",
+     "resolution_m": 2500.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-8",
+   "full_name": "Meteosat Second Generation-1",
+   "aka": [
+    "MSG-1"
+   ],
+   "norad_id": 27509,
+   "status": "Mission complete",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "SEVIRI",
+     "type": "optical",
+     "swath_km": 9,
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Meteosat-9",
+   "full_name": "Meteosat Second Generation-2",
+   "aka": [
+    "MSG-2"
+   ],
+   "norad_id": 28912,
+   "status": "Operational (nominal)",
+   "agency": "EUMETSAT",
+   "instruments": [
+    {
+     "name": "SEVIRI",
+     "type": "optical",
+     "swath_km": 9,
+     "resolution_m": 1000.0
+    }
+   ]
+  },
+  {
+   "mission": "Metop-A",
+   "full_name": "Meteorological Operational Polar Satellite - A",
+   "aka": [
+    "Metop-2"
+   ],
+   "norad_id": 29499,
+   "status": "Mission complete",
+   "agency": "EUMETSAT",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/3",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "Metop-B",
+   "full_name": "Meteorological Operational Polar Satellite - B",
+   "aka": [
+    "Metop-1"
+   ],
+   "norad_id": 38771,
+   "status": "Operational (nominal)",
+   "agency": "EUMETSAT",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/3",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "Metop-C",
+   "full_name": "Meteorological Operational Polar Satellite - C",
+   "aka": [
+    "Metop-3"
+   ],
+   "norad_id": 43689,
+   "status": "Operational (nominal)",
+   "agency": "EUMETSAT",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/3",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "MeznSat",
+   "full_name": "MeznSat",
+   "aka": [
+    "A68MZ"
+   ],
+   "norad_id": 46489,
+   "status": "Mission complete",
+   "agency": "UAE SA"
+  },
+  {
+   "mission": "MicroCarb",
+   "full_name": "MicroCarb",
+   "norad_id": 64899,
+   "status": "Operational (nominal)",
+   "agency": "CNES",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "MicroDragon",
+   "full_name": "MicroDragon",
+   "norad_id": 43935,
+   "status": "Mission complete",
+   "agency": "VAST",
+   "instruments": [
+    {
+     "name": "MicroDragon SMI & TPI",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "Monitor-E",
+   "full_name": "Monitor-E",
+   "norad_id": 28822,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "PSA",
+     "type": "optical",
+     "swath_km": 780,
+     "resolution_m": 8.0
+    },
+    {
+     "name": "RDSA",
+     "type": "optical",
+     "swath_km": 890,
+     "resolution_m": 20.0
+    }
+   ]
+  },
+  {
+   "mission": "MuSat",
+   "full_name": "MuSat",
+   "norad_id": 59099,
+   "status": "Operational (nominal)",
+   "agency": "Muon Space"
+  },
+  {
+   "mission": "NIMBUS-1",
+   "full_name": "Nimbus 1",
+   "norad_id": 872,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    },
+    {
+     "name": "AVCS",
+     "type": "optical",
+     "swath_km": 3500,
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "NIMBUS-2",
+   "full_name": "Nimbus 2",
+   "norad_id": 2173,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    },
+    {
+     "name": "AVCS",
+     "type": "optical",
+     "swath_km": 3500,
+     "resolution_m": 900.0
+    }
+   ]
+  },
+  {
+   "mission": "NIMBUS-3",
+   "full_name": "NIMBUS-3",
+   "norad_id": 3890,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "NIMBUS-4",
+   "full_name": "NIMBUS-4",
+   "norad_id": 4362,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "NIMBUS-5",
+   "full_name": "Nimbus 5",
+   "norad_id": 6305,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "NIMBUS-6",
+   "full_name": "NIMBUS-6",
+   "norad_id": 7924,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "NIMBUS-7",
+   "full_name": "NIMBUS-7",
+   "norad_id": 11080,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "NISAR",
+   "full_name": "NASA ISRO  Synthetic Aperture Radar",
+   "aka": [
+    "Dual Frequency SAR Mission"
+   ],
+   "norad_id": 65053,
+   "status": "Operational (nominal)",
+   "agency": "NASA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "L-band SAR (NISAR)",
+     "type": "radar",
+     "swath_km": 240,
+     "resolution_m": 10.0,
+     "incidence_deg": [
+      34.0,
+      47.0
+     ],
+     "look": "left"
+    },
+    {
+     "name": "S-band SAR (NISAR)",
+     "type": "radar",
+     "swath_km": 244,
+     "resolution_m": 6.0,
+     "look": "left"
+    }
+   ]
+  },
+  {
+   "mission": "NMP EO-1",
+   "full_name": "New Millenium Program Earth Observing-1",
+   "aka": [
+    "EO-1"
+   ],
+   "norad_id": 26619,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "ALI",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 10.0
+    },
+    {
+     "name": "Hyperion",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 30.0
+    },
+    {
+     "name": "LEISA AC",
+     "type": "optical",
+     "swath_km": 185,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-1",
+   "full_name": "National Oceanic and Atmospheric Administration - 1",
+   "norad_id": 4793,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    },
+    {
+     "name": "AVCS",
+     "type": "optical",
+     "swath_km": 3500,
+     "resolution_m": 900.0
+    },
+    {
+     "name": "SR",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 3600.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-10",
+   "full_name": "National Oceanic and Atmospheric Administration - 10",
+   "norad_id": 16969,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/1",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-11",
+   "full_name": "National Oceanic and Atmospheric Administration - 11",
+   "norad_id": 19531,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "AVHRR/2",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-12",
+   "full_name": "National Oceanic and Atmospheric Administration - 12",
+   "norad_id": 21263,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/2",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-13",
+   "full_name": "National Oceanic and Atmospheric Administration - 13",
+   "norad_id": 22739,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "AVHRR/2",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-14",
+   "full_name": "National Oceanic and Atmospheric Administration - 14",
+   "norad_id": 23455,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "AVHRR/2",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-15",
+   "full_name": "National Oceanic and Atmospheric Administration - 15",
+   "norad_id": 25338,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/3",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-16",
+   "full_name": "National Oceanic and Atmospheric Administration - 16",
+   "norad_id": 26536,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "AVHRR/3",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-17",
+   "full_name": "National Oceanic and Atmospheric Administration - 17",
+   "aka": [
+    "NOAA-M"
+   ],
+   "norad_id": 27453,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/3",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-18",
+   "full_name": "National Oceanic and Atmospheric Administration - 18",
+   "norad_id": 28654,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "AVHRR/3",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-19",
+   "full_name": "National Oceanic and Atmospheric Administration - 19",
+   "aka": [
+    "NOAA-N'"
+   ],
+   "norad_id": 33591,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "AVHRR/3",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-2",
+   "full_name": "National Oceanic and Atmospheric Administration - 2",
+   "norad_id": 6235,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "SR",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 3600.0
+    },
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "swath_km": 2580,
+     "resolution_m": 900.0
+    },
+    {
+     "name": "VTPR",
+     "type": "optical",
+     "swath_km": 1809,
+     "resolution_m": 55000.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-20",
+   "full_name": "National Oceanic and Atmospheric Administration - 20",
+   "aka": [
+    "JPSS-1"
+   ],
+   "norad_id": 43013,
+   "status": "Operational (extended)",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "VIIRS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 400.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-21",
+   "full_name": "National Oceanic and Atmospheric Administration - 21",
+   "aka": [
+    "JPSS-2"
+   ],
+   "norad_id": 54234,
+   "status": "Operational (nominal)",
+   "agency": "NOAA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "VIIRS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 400.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-3",
+   "full_name": "National Oceanic and Atmospheric Administration - 3",
+   "norad_id": 6920,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "SR",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 3600.0
+    },
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "swath_km": 2580,
+     "resolution_m": 900.0
+    },
+    {
+     "name": "VTPR",
+     "type": "optical",
+     "swath_km": 1809,
+     "resolution_m": 55000.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-4",
+   "full_name": "National Oceanic and Atmospheric Administration - 4",
+   "norad_id": 7529,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "SR",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 3600.0
+    },
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "swath_km": 2580,
+     "resolution_m": 900.0
+    },
+    {
+     "name": "VTPR",
+     "type": "optical",
+     "swath_km": 1809,
+     "resolution_m": 55000.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-5",
+   "full_name": "National Oceanic and Atmospheric Administration - 5",
+   "norad_id": 9057,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "SR",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 3600.0
+    },
+    {
+     "name": "VHRR",
+     "type": "optical",
+     "swath_km": 2580,
+     "resolution_m": 900.0
+    },
+    {
+     "name": "VTPR",
+     "type": "optical",
+     "swath_km": 1809,
+     "resolution_m": 55000.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-6",
+   "full_name": "National Oceanic and Atmospheric Administration - 6",
+   "norad_id": 11416,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/1",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-7",
+   "full_name": "National Oceanic and Atmospheric Administration - 7",
+   "norad_id": 12553,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/2",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-8",
+   "full_name": "National Oceanic and Atmospheric Administration - 8",
+   "norad_id": 13923,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/1",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NOAA-9",
+   "full_name": "National Oceanic and Atmospheric Administration - 9",
+   "norad_id": 15427,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AVHRR/2",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "NORSAT-1",
+   "full_name": "NorSat-1",
+   "norad_id": 42826,
+   "status": "Operational (extended)",
+   "agency": "NOSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "NORSAT-2",
+   "full_name": "NorSat-2",
+   "norad_id": 42828,
+   "status": "Operational (extended)",
+   "agency": "NOSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "NORSAT-3",
+   "full_name": "NorSat-3",
+   "norad_id": 48272,
+   "status": "Operational (extended)",
+   "agency": "NOSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "NORSAT-4",
+   "full_name": "NorSat-4",
+   "norad_id": 62702,
+   "status": "Operational (nominal)",
+   "agency": "NOSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "NORSAT-TD",
+   "full_name": "NorSat-Technology Demonstrator",
+   "norad_id": 56194,
+   "status": "Mission complete",
+   "agency": "NOSA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "NanoDragon",
+   "full_name": "NanoDragon",
+   "norad_id": 49398,
+   "status": "Mission complete",
+   "agency": "VAST",
+   "instruments": [
+    {
+     "name": "NanoDragon Color camera & AIS receiver",
+     "type": "optical",
+     "resolution_m": 60.0
+    }
+   ]
+  },
+  {
+   "mission": "NigeriaSat-1",
+   "full_name": "NigeriaSat-1",
+   "norad_id": 27941,
+   "status": "Mission complete",
+   "agency": "NASRDA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "NigeriaSat Medium Resolution",
+     "type": "optical",
+     "swath_km": 600,
+     "resolution_m": 32.0
+    }
+   ]
+  },
+  {
+   "mission": "NigeriaSat-2",
+   "full_name": "Nigeria Earth Observation Satellite 2",
+   "norad_id": 37789,
+   "status": "Mission complete",
+   "agency": "NASRDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "NigeriaSat 2 Remote Sensing (Med and High Res)",
+     "type": "optical",
+     "swath_km": 300,
+     "resolution_m": 2.5
+    }
+   ]
+  },
+  {
+   "mission": "NigeriaSat-X",
+   "full_name": "Nigeria Earth Observation Satellite X",
+   "norad_id": 37790,
+   "status": "Mission complete",
+   "agency": "NASRDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "NigeriaSat X Remote Sensing (Medium Resolution)",
+     "type": "optical",
+     "swath_km": 600,
+     "resolution_m": 22.0
+    }
+   ]
+  },
+  {
+   "mission": "NovaSAR-1",
+   "full_name": "NovaSAR-1",
+   "aka": [
+    "NovaSAR-S"
+   ],
+   "norad_id": 43619,
+   "status": "Operational (nominal)",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "S-band SAR",
+     "type": "radar",
+     "swath_km": 400,
+     "resolution_m": 6.0,
+     "incidence_deg": [
+      11.29,
+      57.3
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "OCEANSAT-2",
+   "full_name": "Ocean Satellite-2",
+   "norad_id": 35931,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "OCM (Oceansat-2)",
+     "type": "optical",
+     "swath_km": 1400,
+     "resolution_m": 236.0
+    }
+   ]
+  },
+  {
+   "mission": "OCEANSAT-3",
+   "full_name": "Ocean Satellite-3",
+   "norad_id": 54361,
+   "status": "Operational (nominal)",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "OCM (Oceansat-3)",
+     "type": "optical",
+     "swath_km": 1400,
+     "resolution_m": 360.0
+    },
+    {
+     "name": "SSTM-1 (Oceansat-3)",
+     "type": "optical",
+     "resolution_m": 1080.0
+    }
+   ]
+  },
+  {
+   "mission": "OCO-2",
+   "full_name": "Orbiting Carbon Observatory-2",
+   "norad_id": 40059,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "OCO-3-on-ISS",
+   "full_name": "ISS/Orbiting Carbon Observatory-3",
+   "aka": [
+    "ISS/OCO-3"
+   ],
+   "norad_id": 25544,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "OKEAN-O",
+   "full_name": "OKEAN-O",
+   "norad_id": 25860,
+   "status": "Mission complete",
+   "agency": "ROSHYDROMET",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MSU-M",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-SK",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-V",
+     "type": "optical"
+    },
+    {
+     "name": "RLSBO",
+     "type": "radar",
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "OSTM (Jason-2)",
+   "full_name": "Ocean Surface Topography Mission",
+   "aka": [
+    "Jason-2"
+   ],
+   "norad_id": 33105,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "Obzor-R N1",
+   "full_name": "SAR Operative Monitoring Satellite Obzor-R N1",
+   "norad_id": 67234,
+   "status": "Commissioning",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "Kasatka-R",
+     "type": "radar",
+     "swath_km": 750,
+     "resolution_m": 1.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Odin",
+   "full_name": "Odin",
+   "norad_id": 26702,
+   "status": "Mission complete",
+   "agency": "SNSA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "Oersted",
+   "full_name": "Oersted",
+   "aka": [
+    "Ørsted"
+   ],
+   "norad_id": 25635,
+   "status": "Mission complete",
+   "agency": "DNSC"
+  },
+  {
+   "mission": "OroraTech",
+   "full_name": "OroraTech Wildfire Constellation",
+   "norad_id": 63351,
+   "status": "Operational (nominal)",
+   "agency": "OroraTech",
+   "instruments": [
+    {
+     "name": "TIR Camera",
+     "type": "optical",
+     "resolution_m": 200.0
+    }
+   ]
+  },
+  {
+   "mission": "PACE",
+   "full_name": "Plankton, Aerosol, Cloud, ocean Ecosystem",
+   "aka": [
+    "Pre-Aerosol, Cloud, and ocean Ecosystems"
+   ],
+   "norad_id": 58928,
+   "status": "Operational (nominal)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OCI",
+     "type": "optical",
+     "swath_km": 2700
+    }
+   ]
+  },
+  {
+   "mission": "PARASOL",
+   "full_name": "Polarization and Anisotropy of Reflectances for Atmospheric Science coupled with Observations from a LIDAR",
+   "norad_id": 28498,
+   "status": "Mission complete",
+   "agency": "CNES"
+  },
+  {
+   "mission": "PAZ",
+   "full_name": "PAZ",
+   "aka": [
+    "SEOSAR"
+   ],
+   "norad_id": 43215,
+   "status": "Operational (extended)",
+   "agency": "HISDESAT",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "PAZ SAR-X",
+     "type": "radar",
+     "swath_km": 200,
+     "resolution_m": 0.22,
+     "incidence_deg": [
+      20.0,
+      55.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "PICARD",
+   "full_name": "PICARD",
+   "norad_id": 36598,
+   "status": "Mission complete",
+   "agency": "CNES"
+  },
+  {
+   "mission": "PLATERO",
+   "full_name": "PLATERO",
+   "norad_id": 58262,
+   "status": "Operational (nominal)",
+   "agency": "Open Cosmos"
+  },
+  {
+   "mission": "PREFIRE",
+   "full_name": "Polar Radiant Energy in the Far InfraRed Experiment",
+   "aka": [
+    "PREFIRE"
+   ],
+   "norad_id": 59881,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "TIRS (PREFIRE)",
+     "type": "optical",
+     "swath_km": 300,
+     "resolution_m": 10.0
+    }
+   ]
+  },
+  {
+   "mission": "PRISMA",
+   "full_name": "PRecursore IperSpettrale della Missione Applicativa",
+   "norad_id": 44072,
+   "status": "Operational (extended)",
+   "agency": "ASI",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HYC",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 30.0
+    },
+    {
+     "name": "PAN CAMERA",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 5.0
+    }
+   ]
+  },
+  {
+   "mission": "PROBA",
+   "full_name": "Project for On-Board Autonomy",
+   "norad_id": 26958,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CHRIS",
+     "type": "optical",
+     "swath_km": 14,
+     "resolution_m": 18.0
+    },
+    {
+     "name": "HRC",
+     "type": "optical",
+     "swath_km": 4,
+     "resolution_m": 8.0
+    }
+   ]
+  },
+  {
+   "mission": "PROBA-V",
+   "full_name": "PROBA-V",
+   "norad_id": 39159,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "Vegetation",
+     "type": "optical",
+     "swath_km": 2250,
+     "resolution_m": 100.0
+    }
+   ]
+  },
+  {
+   "mission": "Pixxel Hyperspectral Imaging Constellation",
+   "full_name": "Pixxel Hyperspectral Imaging Constellation",
+   "norad_id": 62701,
+   "status": "Operational (nominal)",
+   "agency": "Pixxel"
+  },
+  {
+   "mission": "Planet Pelican",
+   "full_name": "Planet Pelican",
+   "norad_id": 69871,
+   "status": "Operational (nominal)",
+   "agency": "Planet",
+   "instruments": [
+    {
+     "name": "Pelican",
+     "type": "optical",
+     "resolution_m": 0.3
+    }
+   ]
+  },
+  {
+   "mission": "Pleiades 1A",
+   "full_name": "Pleiades 1A",
+   "norad_id": 38012,
+   "status": "Operational (extended)",
+   "agency": "CNES",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HiRI",
+     "type": "optical",
+     "swath_km": 20,
+     "resolution_m": 0.7
+    }
+   ]
+  },
+  {
+   "mission": "Pleiades 1B",
+   "full_name": "Pleiades 1B",
+   "norad_id": 39019,
+   "status": "Operational (extended)",
+   "agency": "CNES",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HiRI",
+     "type": "optical",
+     "swath_km": 20,
+     "resolution_m": 0.7
+    }
+   ]
+  },
+  {
+   "mission": "QPS-SAR Constellation",
+   "full_name": "Institute for Q-shu Pioneers of Space, Inc. (iQPS) - Synthetic Aperture Radar Constellation",
+   "norad_id": 58578,
+   "status": "Operational (nominal)",
+   "agency": "iQPS",
+   "instruments": [
+    {
+     "name": "QPS-SAR",
+     "type": "radar",
+     "swath_km": 14,
+     "resolution_m": 0.46,
+     "incidence_deg": [
+      20.0,
+      45.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "QuickBird-2",
+   "full_name": "QuickBird-2",
+   "norad_id": 26953,
+   "status": "Mission complete",
+   "agency": "Digital Globe",
+   "instruments": [
+    {
+     "name": "BGIS 2000",
+     "type": "optical",
+     "swath_km": 16,
+     "resolution_m": 0.61
+    }
+   ]
+  },
+  {
+   "mission": "QuikSCAT",
+   "full_name": "Quick Scatterometer",
+   "norad_id": 25789,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "RADARSAT-1",
+   "full_name": "RADARSAT-1",
+   "aka": [
+    "RADARSAT"
+   ],
+   "norad_id": 23710,
+   "status": "Mission complete",
+   "agency": "CSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR (RADARSAT)",
+     "type": "radar",
+     "swath_km": 500,
+     "resolution_m": 8.0,
+     "incidence_deg": [
+      10.0,
+      60.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "RADARSAT-2",
+   "full_name": "RADARSAT-2",
+   "norad_id": 32382,
+   "status": "Operational (nominal)",
+   "agency": "CSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR (RADARSAT-2)",
+     "type": "radar",
+     "swath_km": 500,
+     "resolution_m": 0.8,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "RASAT",
+   "full_name": "RASAT Remote Sensing Satellite",
+   "norad_id": 37791,
+   "status": "Mission complete",
+   "agency": "TÜBİTAK UZAY",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "RASAT VIS Multispectral",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 15.0
+    },
+    {
+     "name": "RASAT VIS Panchromatic",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 7.5
+    }
+   ]
+  },
+  {
+   "mission": "RCM-1",
+   "full_name": "RADARSAT CONSTELLATION MISSION-1",
+   "norad_id": 44322,
+   "status": "Operational (nominal)",
+   "agency": "CSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR (RCM)",
+     "type": "radar",
+     "swath_km": 500,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      17.3,
+      60.35
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "RCM-2",
+   "full_name": "RADARSAT CONSTELLATION MISSION-2",
+   "norad_id": 44324,
+   "status": "Operational (nominal)",
+   "agency": "CSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR (RCM)",
+     "type": "radar",
+     "swath_km": 500,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      17.3,
+      60.35
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "RCM-3",
+   "full_name": "RADARSAT CONSTELLATION MISSION-3",
+   "norad_id": 44323,
+   "status": "Operational (nominal)",
+   "agency": "CSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR (RCM)",
+     "type": "radar",
+     "swath_km": 500,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      17.3,
+      60.35
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "RESOURCESAT-1",
+   "full_name": "Resource Satellite-1",
+   "aka": [
+    "IRS-P6"
+   ],
+   "norad_id": 28051,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AWiFS",
+     "type": "optical",
+     "swath_km": 740,
+     "resolution_m": 55.0
+    },
+    {
+     "name": "LISS-III (Resourcesat)",
+     "type": "optical",
+     "swath_km": 141,
+     "resolution_m": 23.5
+    },
+    {
+     "name": "LISS-IV",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 5.8
+    }
+   ]
+  },
+  {
+   "mission": "RESOURCESAT-2",
+   "full_name": "Resource Satellite-2",
+   "norad_id": 37387,
+   "status": "Operational (extended)",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AWiFS",
+     "type": "optical",
+     "swath_km": 740,
+     "resolution_m": 55.0
+    },
+    {
+     "name": "LISS-III (Resourcesat)",
+     "type": "optical",
+     "swath_km": 141,
+     "resolution_m": 23.5
+    },
+    {
+     "name": "LISS-IV",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 5.8
+    }
+   ]
+  },
+  {
+   "mission": "RESOURCESAT-2A",
+   "full_name": "Resource Satellite-2A",
+   "norad_id": 41877,
+   "status": "Operational (extended)",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "AWiFS",
+     "type": "optical",
+     "swath_km": 740,
+     "resolution_m": 55.0
+    },
+    {
+     "name": "LISS-III (Resourcesat)",
+     "type": "optical",
+     "swath_km": 141,
+     "resolution_m": 23.5
+    },
+    {
+     "name": "LISS-IV",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 5.8
+    }
+   ]
+  },
+  {
+   "mission": "RISAT-1",
+   "full_name": "Radar Imaging Satellite",
+   "norad_id": 38248,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "SAR (RISAT)",
+     "type": "radar",
+     "swath_km": 240,
+     "resolution_m": 3.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "RISAT-1A",
+   "full_name": "Radar Imaging Satellite",
+   "aka": [
+    "EOS-04"
+   ],
+   "norad_id": 51656,
+   "status": "Operational (nominal)",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "SAR (RISAT)",
+     "type": "radar",
+     "swath_km": 240,
+     "resolution_m": 3.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "RISAT-2",
+   "full_name": "Radar Imaging Satellite",
+   "norad_id": 34807,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR-X",
+     "type": "radar",
+     "swath_km": 650,
+     "resolution_m": 3.0,
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "ROSE",
+   "full_name": "ROSE",
+   "norad_id": 59124,
+   "status": "Operational (nominal)",
+   "agency": "Aerospacelab"
+  },
+  {
+   "mission": "RapidEye",
+   "full_name": "RapidEye",
+   "norad_id": 33312,
+   "status": "Mission complete",
+   "agency": "DLR",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MSI",
+     "type": "optical",
+     "swath_km": 78,
+     "resolution_m": 6.5
+    }
+   ]
+  },
+  {
+   "mission": "RapidScat-on-ISS",
+   "full_name": "International Space Station/Rapid Scatterometer",
+   "aka": [
+    "ISS/RapidScat"
+   ],
+   "norad_id": 25544,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "Resurs DK 1",
+   "full_name": "Environmental Satellite Resurs-DK N1",
+   "norad_id": 29228,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "Geoton-L1 (1)",
+     "type": "optical",
+     "swath_km": 950,
+     "resolution_m": 3.0
+    }
+   ]
+  },
+  {
+   "mission": "Resurs-01 N3",
+   "full_name": "Resource satellite first series number 3",
+   "norad_id": 23342,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "MSU-E",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-SK",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "Resurs-01 N4",
+   "full_name": "Resource satellite first series number 4",
+   "norad_id": 25394,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "MR-900B",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-E",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-SK",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "Resurs-P N1",
+   "full_name": "Environmental Satellite Resurs-P N1",
+   "norad_id": 39186,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "Geoton-L1 (2)",
+     "type": "optical",
+     "swath_km": 38,
+     "resolution_m": 0.7
+    },
+    {
+     "name": "GSA (1)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 25.0
+    },
+    {
+     "name": "KShMSA-SR",
+     "type": "optical",
+     "swath_km": 440,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "KShMSA-VR",
+     "type": "optical",
+     "swath_km": 100,
+     "resolution_m": 12.0
+    }
+   ]
+  },
+  {
+   "mission": "Resurs-P N2",
+   "full_name": "Environmental Satellite Resurs-P N2",
+   "norad_id": 40360,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "Geoton-L1 (2)",
+     "type": "optical",
+     "swath_km": 38,
+     "resolution_m": 0.7
+    },
+    {
+     "name": "GSA (1)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 25.0
+    },
+    {
+     "name": "KShMSA-SR",
+     "type": "optical",
+     "swath_km": 440,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "KShMSA-VR",
+     "type": "optical",
+     "swath_km": 100,
+     "resolution_m": 12.0
+    }
+   ]
+  },
+  {
+   "mission": "Resurs-P N3",
+   "full_name": "Environmental Satellite Resurs-P N3",
+   "norad_id": 41386,
+   "status": "Mission complete",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "Geoton-L1 (2)",
+     "type": "optical",
+     "swath_km": 38,
+     "resolution_m": 0.7
+    },
+    {
+     "name": "GSA (1)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 25.0
+    },
+    {
+     "name": "KShMSA-SR",
+     "type": "optical",
+     "swath_km": 440,
+     "resolution_m": 60.0
+    },
+    {
+     "name": "KShMSA-VR",
+     "type": "optical",
+     "swath_km": 100,
+     "resolution_m": 12.0
+    }
+   ]
+  },
+  {
+   "mission": "Resurs-P N4",
+   "full_name": "Environmental Satellite Resurs-P N4",
+   "norad_id": 59371,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "Geoton-L1 (2)",
+     "type": "optical",
+     "swath_km": 38,
+     "resolution_m": 0.7
+    },
+    {
+     "name": "GSA (1)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 25.0
+    },
+    {
+     "name": "KShMSA-VR",
+     "type": "optical",
+     "swath_km": 100,
+     "resolution_m": 12.0
+    }
+   ]
+  },
+  {
+   "mission": "Resurs-P N5",
+   "full_name": "Environmental Satellite Resurs-P N5",
+   "norad_id": 62430,
+   "status": "Operational (nominal)",
+   "agency": "ROSKOSMOS",
+   "instruments": [
+    {
+     "name": "Geoton-L1 (2)",
+     "type": "optical",
+     "swath_km": 38,
+     "resolution_m": 0.7
+    },
+    {
+     "name": "GSA (1)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 25.0
+    },
+    {
+     "name": "KShMSA-VR",
+     "type": "optical",
+     "swath_km": 100,
+     "resolution_m": 12.0
+    }
+   ]
+  },
+  {
+   "mission": "SAC-A",
+   "full_name": "Satellite de Aplicaciones Cientifico-A",
+   "norad_id": 25550,
+   "status": "Mission complete",
+   "agency": "CONAE"
+  },
+  {
+   "mission": "SAC-C",
+   "full_name": "Satellite de Aplicaciones Cientifico-C",
+   "norad_id": 26620,
+   "status": "Mission complete",
+   "agency": "CONAE",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HRTC",
+     "type": "optical",
+     "swath_km": 90,
+     "resolution_m": 35.0
+    },
+    {
+     "name": "HSTC",
+     "type": "optical",
+     "swath_km": 700,
+     "resolution_m": 300.0
+    },
+    {
+     "name": "MMRS",
+     "type": "optical",
+     "swath_km": 360,
+     "resolution_m": 175.0
+    }
+   ]
+  },
+  {
+   "mission": "SAC-D/Aquarius",
+   "full_name": "SAC-D/Aquarius",
+   "norad_id": 37673,
+   "status": "Mission complete",
+   "agency": "CONAE",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "HSC (SAC-D/Aquarius)",
+     "type": "optical",
+     "swath_km": 1600,
+     "resolution_m": 200.0
+    },
+    {
+     "name": "NIRST",
+     "type": "optical",
+     "swath_km": 1000,
+     "resolution_m": 450.0
+    }
+   ]
+  },
+  {
+   "mission": "SAGE-III-on-ISS",
+   "full_name": "Stratospheric Aerosol and Gas Experiment (SAGE)-III/International Space Station (ISS)",
+   "aka": [
+    "SAGE-III/ISS"
+   ],
+   "norad_id": 25544,
+   "status": "Operational (extended)",
+   "agency": "NASA"
+  },
+  {
+   "mission": "SAGE/AEM-2",
+   "full_name": "Stratospheric Aerosol and Gas Experiment Applications Explorer Mission 2",
+   "norad_id": 11270,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "SAOCOM 1A",
+   "full_name": "Satélite Argentino de Observación COn Microondas 1A",
+   "norad_id": 43641,
+   "status": "Operational (nominal)",
+   "agency": "CONAE",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR-L",
+     "type": "radar",
+     "swath_km": 350,
+     "resolution_m": 10.0,
+     "incidence_deg": [
+      17.6,
+      50.2
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "SAOCOM 1B",
+   "full_name": "Satélite Argentino de Observación COn Microondas 1B",
+   "norad_id": 46265,
+   "status": "Operational (nominal)",
+   "agency": "CONAE",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SAR-L",
+     "type": "radar",
+     "swath_km": 350,
+     "resolution_m": 10.0,
+     "incidence_deg": [
+      17.6,
+      50.2
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "SARAL",
+   "full_name": "Satellite with ARgos and ALtiKa",
+   "norad_id": 39086,
+   "status": "Operational (extended)",
+   "agency": "CNES",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "SCATSAT-1",
+   "full_name": "SCATSAT-1",
+   "aka": [
+    "Scatterometer Satellite-1"
+   ],
+   "norad_id": 41790,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "SCD-1",
+   "full_name": "Data Collecting Satellite 1",
+   "norad_id": 22490,
+   "status": "Operational (extended)",
+   "agency": "INPE",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "SCD-2",
+   "full_name": "Data Collecting Satellite 2",
+   "norad_id": 25504,
+   "status": "Operational (extended)",
+   "agency": "INPE",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "SCISAT-1",
+   "full_name": "SCISAT-1/ACE",
+   "aka": [
+    "Atmospheric Chemistry Experiment (ACE)"
+   ],
+   "norad_id": 27858,
+   "status": "Operational (nominal)",
+   "agency": "CSA"
+  },
+  {
+   "mission": "SJ-9A",
+   "full_name": "Shijian 9A",
+   "norad_id": 38860,
+   "status": "Mission complete",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MUX (SJ-9A)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 10.0
+    },
+    {
+     "name": "PAN (SJ-9A)",
+     "type": "optical",
+     "swath_km": 30,
+     "resolution_m": 2.5
+    }
+   ]
+  },
+  {
+   "mission": "SJ-9B",
+   "full_name": "Shijian 9B",
+   "norad_id": 38861,
+   "status": "Mission complete",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "IRS (SJ-9B)",
+     "type": "optical",
+     "swath_km": 18,
+     "resolution_m": 73.0
+    }
+   ]
+  },
+  {
+   "mission": "SMAP",
+   "full_name": "Soil Moisture Active Passive",
+   "norad_id": 40376,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "L-band Radar (SMAP)",
+     "type": "radar",
+     "swath_km": 1000,
+     "incidence_deg": [
+      40.0,
+      40.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "SMOS",
+   "full_name": "Soil Moisture and Ocean Salinity (Earth Explorer Opportunity Mission)",
+   "norad_id": 36036,
+   "status": "Operational (extended)",
+   "agency": "ESA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "SOLAR-1",
+   "full_name": "Space Weather Observations at L1 to Advance Readiness - 1",
+   "aka": [
+    "SWFO-L1"
+   ],
+   "norad_id": 65726,
+   "status": "Operational (nominal)",
+   "agency": "NOAA"
+  },
+  {
+   "mission": "SORCE",
+   "full_name": "Solar Radiation and Climate Experiment",
+   "norad_id": 27651,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "SPOT-1",
+   "full_name": "Satellite Pour l'Observation de la Terre - 1",
+   "norad_id": 16613,
+   "status": "Mission complete",
+   "agency": "CNES / Spot Image",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HRV",
+     "type": "optical",
+     "swath_km": 117,
+     "resolution_m": 10.0
+    }
+   ]
+  },
+  {
+   "mission": "SPOT-2",
+   "full_name": "Satellite Pour l'Observation de la Terre - 2",
+   "norad_id": 20436,
+   "status": "Mission complete",
+   "agency": "CNES / Spot Image",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HRV",
+     "type": "optical",
+     "swath_km": 117,
+     "resolution_m": 10.0
+    }
+   ]
+  },
+  {
+   "mission": "SPOT-3",
+   "full_name": "Satellite Pour l'Observation de la Terre - 3",
+   "norad_id": 22823,
+   "status": "Mission complete",
+   "agency": "CNES / Spot Image",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HRV",
+     "type": "optical",
+     "swath_km": 117,
+     "resolution_m": 10.0
+    }
+   ]
+  },
+  {
+   "mission": "SPOT-4",
+   "full_name": "Satellite Pour l'Observation de la Terre - 4",
+   "norad_id": 25260,
+   "status": "Mission complete",
+   "agency": "CNES / Spot Image",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HRVIR",
+     "type": "optical",
+     "swath_km": 117,
+     "resolution_m": 10.0
+    },
+    {
+     "name": "VEGETATION",
+     "type": "optical",
+     "resolution_m": 1150.0
+    }
+   ]
+  },
+  {
+   "mission": "SPOT-5",
+   "full_name": "Satellite Pour l'Observation de la Terre - 5",
+   "norad_id": 27421,
+   "status": "Mission complete",
+   "agency": "CNES / Spot Image",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "HRG",
+     "type": "optical",
+     "swath_km": 117,
+     "resolution_m": 5.0
+    },
+    {
+     "name": "HRS",
+     "type": "optical",
+     "swath_km": 120,
+     "resolution_m": 10.0
+    },
+    {
+     "name": "VEGETATION",
+     "type": "optical",
+     "resolution_m": 1150.0
+    }
+   ]
+  },
+  {
+   "mission": "SPOT-6",
+   "full_name": "SPOT-6",
+   "norad_id": 38755,
+   "status": "Operational (extended)",
+   "agency": "CNES / Spot Image"
+  },
+  {
+   "mission": "SPOT-7",
+   "full_name": "SPOT-7",
+   "norad_id": 40053,
+   "status": "Mission complete",
+   "agency": "CNES / Spot Image"
+  },
+  {
+   "mission": "SSTL S1-4",
+   "full_name": "SSTL S1-4",
+   "aka": [
+    "SSTL-S1-300",
+    "DMC3"
+   ],
+   "norad_id": 43618,
+   "status": "Operational (nominal)",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "MSI (BJ-2)",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 4.0
+    },
+    {
+     "name": "PAN (BJ-2)",
+     "type": "optical",
+     "swath_km": 23,
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "STARLETTE",
+   "full_name": "STARLETTE",
+   "norad_id": 7646,
+   "status": "Operational (nominal)",
+   "agency": "CNES"
+  },
+  {
+   "mission": "STELLA",
+   "full_name": "STELLA",
+   "norad_id": 22824,
+   "status": "Operational (nominal)",
+   "agency": "CNES"
+  },
+  {
+   "mission": "STORK Constellation",
+   "full_name": "STORK",
+   "norad_id": 48872,
+   "status": "Mission complete",
+   "agency": "SatRevolution",
+   "instruments": [
+    {
+     "name": "Camera (STORK)",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "STSAT-3",
+   "full_name": "Science & Technology SATellite-3",
+   "norad_id": 39422,
+   "status": "Mission complete",
+   "agency": "SI",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "COMIS",
+     "type": "optical",
+     "swath_km": 28,
+     "resolution_m": 28.0
+    }
+   ]
+  },
+  {
+   "mission": "SUNSAT",
+   "full_name": "SUNSAT",
+   "norad_id": 25636,
+   "status": "Mission complete",
+   "agency": "UniStellenbosh"
+  },
+  {
+   "mission": "SWOT",
+   "full_name": "Surface Water Ocean Topography",
+   "norad_id": 54754,
+   "status": "Operational (nominal)",
+   "agency": "CNES / NASA"
+  },
+  {
+   "mission": "SeaSat",
+   "full_name": "Seafaring Satellite",
+   "norad_id": 10967,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "SMEI",
+     "type": "optical"
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-1 A",
+   "full_name": "Sentinel-1 A",
+   "aka": [
+    "S1A",
+    "Sentinel-1A"
+   ],
+   "norad_id": 39634,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "C-Band SAR",
+     "type": "radar",
+     "swath_km": 400,
+     "resolution_m": 9.0,
+     "incidence_deg": [
+      29.1,
+      46.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-1 B",
+   "full_name": "Sentinel-1 B",
+   "aka": [
+    "Sentinel-1B"
+   ],
+   "norad_id": 41456,
+   "status": "Mission complete",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "C-Band SAR",
+     "type": "radar",
+     "swath_km": 400,
+     "resolution_m": 9.0,
+     "incidence_deg": [
+      29.1,
+      46.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-1 C",
+   "full_name": "Sentinel-1 C",
+   "aka": [
+    "S1C",
+    "Sentinel-1C"
+   ],
+   "norad_id": 62261,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "C-Band SAR",
+     "type": "radar",
+     "swath_km": 400,
+     "resolution_m": 9.0,
+     "incidence_deg": [
+      29.1,
+      46.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-1 D",
+   "full_name": "Sentinel-1 D",
+   "aka": [
+    "S1D",
+    "Sentinel-1D"
+   ],
+   "norad_id": 66315,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "C-Band SAR",
+     "type": "radar",
+     "swath_km": 400,
+     "resolution_m": 9.0,
+     "incidence_deg": [
+      29.1,
+      46.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-2 A",
+   "full_name": "Sentinel-2 A",
+   "aka": [
+    "S2A",
+    "Sentinel-2A"
+   ],
+   "norad_id": 40697,
+   "status": "Operational (extended)",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MSI (Sentinel-2)",
+     "type": "optical",
+     "swath_km": 290,
+     "resolution_m": 10.0
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-2 B",
+   "full_name": "Sentinel-2 B",
+   "aka": [
+    "S2B",
+    "Sentinel-2B"
+   ],
+   "norad_id": 42063,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MSI (Sentinel-2)",
+     "type": "optical",
+     "swath_km": 290,
+     "resolution_m": 10.0
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-2 C",
+   "full_name": "Sentinel-2 C",
+   "aka": [
+    "S2C",
+    "Sentinel-2C"
+   ],
+   "norad_id": 60989,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "MSI (Sentinel-2)",
+     "type": "optical",
+     "swath_km": 290,
+     "resolution_m": 10.0
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-3 A",
+   "full_name": "Sentinel-3 A",
+   "aka": [
+    "S3A",
+    "Sentinel-3A"
+   ],
+   "norad_id": 41335,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLCI",
+     "type": "optical",
+     "swath_km": 1270,
+     "resolution_m": 300.0
+    },
+    {
+     "name": "SLSTR",
+     "type": "optical",
+     "swath_km": 1675,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-3 B",
+   "full_name": "Sentinel-3 B",
+   "aka": [
+    "S3B",
+    "Sentinel-3B"
+   ],
+   "norad_id": 43437,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLCI",
+     "type": "optical",
+     "swath_km": 1270,
+     "resolution_m": 300.0
+    },
+    {
+     "name": "SLSTR",
+     "type": "optical",
+     "swath_km": 1675,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-3 C",
+   "full_name": "Sentinel-3 C",
+   "aka": [
+    "S3C",
+    "Sentinel-3C"
+   ],
+   "norad_id": 100690,
+   "status": "Commissioning",
+   "agency": "ESA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "OLCI",
+     "type": "optical",
+     "swath_km": 1270,
+     "resolution_m": 300.0
+    },
+    {
+     "name": "SLSTR",
+     "type": "optical",
+     "swath_km": 1675,
+     "resolution_m": 500.0
+    }
+   ]
+  },
+  {
+   "mission": "Sentinel-4 A",
+   "full_name": "Sentinel-4 A",
+   "aka": [
+    "S4A",
+    "Sentinel-4A"
+   ],
+   "norad_id": 64723,
+   "status": "Operational (nominal)",
+   "agency": "ESA"
+  },
+  {
+   "mission": "Sentinel-5 A",
+   "full_name": "Sentinel-5 A",
+   "aka": [
+    "S5A",
+    "Sentinel-5A"
+   ],
+   "norad_id": 65159,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "Sentinel-5 precursor",
+   "full_name": "Sentinel-5 precursor",
+   "aka": [
+    "S5P"
+   ],
+   "norad_id": 42969,
+   "status": "Operational (nominal)",
+   "agency": "ESA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "Sentinel-6  A Michael Freilich",
+   "full_name": "Sentinel-6 Michael Freilich",
+   "aka": [
+    "Jason-CS A",
+    "Sentinel-6 A",
+    "S6A"
+   ],
+   "norad_id": 46984,
+   "status": "Operational (nominal)",
+   "agency": "ESA"
+  },
+  {
+   "mission": "Sentinel-6 B",
+   "full_name": "Sentinel-6 B",
+   "aka": [
+    "Jason-CS B",
+    "Sentinel-6B",
+    "S6B"
+   ],
+   "norad_id": 66514,
+   "status": "Operational (nominal)",
+   "agency": "ESA"
+  },
+  {
+   "mission": "Sich 2-30",
+   "full_name": "Sich 2-30",
+   "norad_id": 51030,
+   "status": "Operational (nominal)",
+   "agency": "SSAU",
+   "instruments": [
+    {
+     "name": "MBEI",
+     "type": "optical",
+     "swath_km": 46,
+     "resolution_m": 8.2
+    },
+    {
+     "name": "MIRS",
+     "type": "optical",
+     "swath_km": 55,
+     "resolution_m": 41.4
+    }
+   ]
+  },
+  {
+   "mission": "Sich-1",
+   "full_name": "Sich-1",
+   "norad_id": 23657,
+   "status": "Mission complete",
+   "agency": "SSAU",
+   "instruments": [
+    {
+     "name": "MSU-M",
+     "type": "optical"
+    },
+    {
+     "name": "RLSBO",
+     "type": "radar",
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Sich-1M",
+   "full_name": "Sich-1M",
+   "norad_id": 28505,
+   "status": "Mission complete",
+   "agency": "SSAU",
+   "instruments": [
+    {
+     "name": "MSU-E",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-EU",
+     "type": "optical"
+    },
+    {
+     "name": "MSU-M",
+     "type": "optical"
+    },
+    {
+     "name": "RLSBO",
+     "type": "radar",
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "SpIRIT",
+   "full_name": "Space Industry Responsive Intelligent Thermal Nanosatellite",
+   "norad_id": 58468,
+   "status": "Operational (nominal)",
+   "agency": "University of Melbourne"
+  },
+  {
+   "mission": "SpaceEye-T",
+   "full_name": "SpaceEye-T",
+   "norad_id": 63229,
+   "status": "Operational (nominal)",
+   "agency": "SI"
+  },
+  {
+   "mission": "Spire",
+   "full_name": "Spire",
+   "norad_id": 55013,
+   "status": "Operational (nominal)",
+   "agency": "Spire"
+  },
+  {
+   "mission": "StriX Constellation",
+   "full_name": "StriX Constellation",
+   "norad_id": 100561,
+   "status": "Operational (nominal)",
+   "agency": "Synspective",
+   "instruments": [
+    {
+     "name": "StriX SAR 2nd Gen",
+     "type": "radar",
+     "swath_km": 20,
+     "resolution_m": 0.25,
+     "incidence_deg": [
+      16.0,
+      50.0
+     ],
+     "look": "right"
+    },
+    {
+     "name": "StriX SAR 3rd Gen",
+     "type": "radar",
+     "swath_km": 20,
+     "resolution_m": 0.25,
+     "incidence_deg": [
+      16.0,
+      50.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "SumbandilaSat",
+   "full_name": "Sumbandila Satellite",
+   "norad_id": 35870,
+   "status": "Mission complete",
+   "agency": "SANSA",
+   "instruments": [
+    {
+     "name": "MSI (SumbandilaSat)",
+     "type": "optical",
+     "swath_km": 530,
+     "resolution_m": 6.25
+    }
+   ]
+  },
+  {
+   "mission": "Suomi NPP",
+   "full_name": "Suomi National Polar-orbiting Partnership",
+   "aka": [
+    "NPP",
+    "S-NPP"
+   ],
+   "norad_id": 37849,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "VIIRS",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 400.0
+    }
+   ]
+  },
+  {
+   "mission": "Swarm",
+   "full_name": "Earth's Magnetic Field and Environment Explorers",
+   "norad_id": 39451,
+   "status": "Operational (extended)",
+   "agency": "ESA"
+  },
+  {
+   "mission": "Swiatowid",
+   "full_name": "Swiatowid",
+   "norad_id": 44426,
+   "status": "Mission complete",
+   "agency": "SatRevolution",
+   "instruments": [
+    {
+     "name": "Camera (Swiatowid)",
+     "type": "optical",
+     "resolution_m": 4.0
+    }
+   ]
+  },
+  {
+   "mission": "TANSat",
+   "full_name": "The Global Carbon Dioxide Observation Satellite",
+   "norad_id": 41898,
+   "status": "Mission complete",
+   "agency": "NRSCC",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "CAPI",
+     "type": "optical",
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "TCTE",
+   "full_name": "Total Solar Irradiance (TSI) Calibration Transfer",
+   "norad_id": 39380,
+   "status": "Mission complete",
+   "agency": "NOAA"
+  },
+  {
+   "mission": "TDS-1",
+   "full_name": "TechDemoSat-1",
+   "norad_id": 40076,
+   "status": "Mission complete",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "TEMPO",
+   "full_name": "Tropospheric Emissions: Monitoring of Pollution",
+   "norad_id": 56174,
+   "status": "Operational (extended)",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TES",
+   "full_name": "Technology Experimental Satellite on Cartography",
+   "norad_id": 26957,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "TES PAN",
+     "type": "optical",
+     "resolution_m": 1.0
+    }
+   ]
+  },
+  {
+   "mission": "THEOS",
+   "full_name": "Thailand Earth Observation System",
+   "aka": [
+    "THAICHOTE",
+    "THEOS-1"
+   ],
+   "norad_id": 33396,
+   "status": "Mission complete",
+   "agency": "GISTDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "TOP (MS)",
+     "type": "optical",
+     "swath_km": 90,
+     "resolution_m": 15.0
+    },
+    {
+     "name": "TOP (PAN)",
+     "type": "optical",
+     "swath_km": 22,
+     "resolution_m": 2.0
+    }
+   ]
+  },
+  {
+   "mission": "THEOS-2",
+   "full_name": "Thailand Earth Observation System 2: Main VHR Satellite",
+   "aka": [
+    "THEOS-2 (T2V)"
+   ],
+   "norad_id": 58016,
+   "status": "Operational (nominal)",
+   "agency": "GISTDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "NAOMI (MS)",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 2.0
+    },
+    {
+     "name": "NAOMI (PAN)",
+     "type": "optical",
+     "swath_km": 10,
+     "resolution_m": 0.5
+    }
+   ]
+  },
+  {
+   "mission": "TIMED",
+   "full_name": "Thermosphere Ionosphere Mesosphere Energetics and Dynamics mission",
+   "norad_id": 26998,
+   "status": "N/A",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS M (ITOS-1)",
+   "full_name": "TIROS M (ITOS-1)",
+   "norad_id": 4320,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    },
+    {
+     "name": "AVCS",
+     "type": "optical",
+     "swath_km": 3500,
+     "resolution_m": 900.0
+    },
+    {
+     "name": "SR",
+     "type": "optical",
+     "swath_km": 3000,
+     "resolution_m": 3600.0
+    }
+   ]
+  },
+  {
+   "mission": "TIROS N",
+   "full_name": "Television Infrared Observation Satellite",
+   "norad_id": 11060,
+   "status": "Mission complete",
+   "agency": "NOAA",
+   "instruments": [
+    {
+     "name": "AVHRR/1",
+     "type": "optical",
+     "swath_km": 2900,
+     "resolution_m": 1100.0
+    }
+   ]
+  },
+  {
+   "mission": "TIROS-1",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 29,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS-10",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 1430,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS-2",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 63,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS-3",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 162,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS-4",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 226,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS-5",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 309,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS-6",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 397,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS-7",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 604,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TIROS-8",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 716,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "APT",
+     "type": "optical",
+     "swath_km": 2200,
+     "resolution_m": 1800.0
+    }
+   ]
+  },
+  {
+   "mission": "TIROS-9",
+   "full_name": "Television and InfraRed Observation Satellite",
+   "norad_id": 978,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TRACERS",
+   "full_name": "Tandem Reconnection and Cusp Electrodynamics Reconnaissance Satellites",
+   "norad_id": 64870,
+   "status": "Operational (nominal)",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TRMM",
+   "full_name": "Tropical Rainfall Measuring Mission",
+   "norad_id": 25063,
+   "status": "Mission complete",
+   "agency": "NASA",
+   "instruments": [
+    {
+     "name": "VIRS",
+     "type": "optical",
+     "resolution_m": 2000.0
+    }
+   ]
+  },
+  {
+   "mission": "TROPICS",
+   "full_name": "Time-Resolved Observations of Precipitation structure and storm Intensity with a Constellation of Smallsats (TROPICS)",
+   "norad_id": 56442,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "TSIS-1-on-ISS",
+   "full_name": "International Space Station/Total and Spectral solar Irradiance Sensor",
+   "aka": [
+    "ISS/TSIS"
+   ],
+   "norad_id": 25544,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Ascending"
+  },
+  {
+   "mission": "TanDEM-X",
+   "full_name": "TerraSAR-X Add-on for Digital Elevation Measurements",
+   "norad_id": 36605,
+   "status": "Operational (extended)",
+   "agency": "DLR",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "X-Band SAR",
+     "type": "radar",
+     "swath_km": 100,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      15.6,
+      55.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "Terra",
+   "full_name": "Terra (formerly EOS AM-1)",
+   "aka": [
+    "EOS AM-1"
+   ],
+   "norad_id": 25994,
+   "status": "Operational (extended)",
+   "agency": "NASA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "ASTER",
+     "type": "optical",
+     "swath_km": 60,
+     "resolution_m": 15.0
+    },
+    {
+     "name": "MODIS",
+     "type": "optical",
+     "swath_km": 2330,
+     "resolution_m": 250.0
+    }
+   ]
+  },
+  {
+   "mission": "TerraSAR-X",
+   "full_name": "TerraSAR-X",
+   "norad_id": 31698,
+   "status": "Operational (extended)",
+   "agency": "DLR",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "X-Band SAR",
+     "type": "radar",
+     "swath_km": 100,
+     "resolution_m": 1.0,
+     "incidence_deg": [
+      15.6,
+      55.0
+     ],
+     "look": "right"
+    }
+   ]
+  },
+  {
+   "mission": "The Carruthers Geocorona Observatory",
+   "full_name": "The Carruthers Geocorona Observatory",
+   "norad_id": 65727,
+   "status": "Operational (nominal)",
+   "agency": "NASA"
+  },
+  {
+   "mission": "Tomorrow Constellation",
+   "full_name": "Tomorrow.io Resilience Platform™ Constellation",
+   "norad_id": 56962,
+   "status": "Operational (nominal)",
+   "agency": "Tomorrow.io"
+  },
+  {
+   "mission": "TopSat",
+   "full_name": "Optical Imaging Satellite",
+   "norad_id": 28891,
+   "status": "Mission complete",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "TOPSAT Telescope",
+     "type": "optical",
+     "swath_km": 17,
+     "resolution_m": 5.6000000000000005
+    }
+   ]
+  },
+  {
+   "mission": "Topex-Poseidon",
+   "full_name": "Topographic Experiment/Poseidon",
+   "norad_id": 22076,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "UARS",
+   "full_name": "Upper Atmosphere Research Satellite",
+   "norad_id": 21701,
+   "status": "Mission complete",
+   "agency": "NASA"
+  },
+  {
+   "mission": "UK-DMC",
+   "full_name": "UK Disaster Monitoring Constellation",
+   "norad_id": 27942,
+   "status": "Mission complete",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SLIM-6",
+     "type": "optical",
+     "swath_km": 648,
+     "resolution_m": 32.0
+    }
+   ]
+  },
+  {
+   "mission": "UK-DMC2",
+   "full_name": "UK Disaster Monitoring Constellation 2",
+   "aka": [
+    "DMC 2"
+   ],
+   "norad_id": 35683,
+   "status": "Mission complete",
+   "agency": "UKSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "SLIM-6-22",
+     "type": "optical",
+     "swath_km": 638,
+     "resolution_m": 22.0
+    }
+   ]
+  },
+  {
+   "mission": "VENµS",
+   "full_name": "Vegetation and Environment monitoring on a New Micro-Satellite",
+   "norad_id": 42901,
+   "status": "Mission complete",
+   "agency": "CNES",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "VSC",
+     "type": "optical",
+     "swath_km": 27,
+     "resolution_m": 5.3
+    }
+   ]
+  },
+  {
+   "mission": "VNREDSat-1",
+   "full_name": "VNREDSat-1",
+   "norad_id": 39160,
+   "status": "Operational (extended)",
+   "agency": "VAST",
+   "instruments": [
+    {
+     "name": "VNREDSat-1 MS",
+     "type": "optical",
+     "resolution_m": 2.5
+    }
+   ]
+  },
+  {
+   "mission": "VanZyl",
+   "full_name": "VanZyl Hydrosat Constellation",
+   "aka": [
+    "Hydrosat"
+   ],
+   "norad_id": 60504,
+   "status": "Operational (nominal)",
+   "agency": "Hydrosat",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "Hydrosat Imager",
+     "type": "optical",
+     "swath_km": 70,
+     "resolution_m": 30.0
+    }
+   ]
+  },
+  {
+   "mission": "Veery Satellite Constellation",
+   "full_name": "Veery Satellite Constellation",
+   "norad_id": 59114,
+   "status": "Operational (nominal)",
+   "agency": "Care Weather"
+  },
+  {
+   "mission": "WNISAT-1",
+   "full_name": "Weathernews Inc. Satellite-1",
+   "norad_id": 39423,
+   "status": "Mission complete",
+   "agency": "Weathernews Inc.",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "WSF-M",
+   "full_name": "Weather System Follow-on - Microwave",
+   "norad_id": 59481,
+   "status": "Operational (nominal)",
+   "agency": "USSF"
+  },
+  {
+   "mission": "WorldView Legion",
+   "full_name": "WorldView Legion",
+   "norad_id": 59625,
+   "status": "Operational (nominal)",
+   "agency": "Maxar",
+   "instruments": [
+    {
+     "name": "WorldView Legion Camera",
+     "type": "optical",
+     "swath_km": 9,
+     "resolution_m": 0.29
+    }
+   ]
+  },
+  {
+   "mission": "WorldView-2",
+   "full_name": "WorldView-2",
+   "norad_id": 35946,
+   "status": "Operational (nominal)",
+   "agency": "Maxar"
+  },
+  {
+   "mission": "XCUBE",
+   "full_name": "XCUBE",
+   "norad_id": 62400,
+   "status": "Operational (nominal)",
+   "agency": "Xplore"
+  },
+  {
+   "mission": "YOUTHSAT",
+   "full_name": "Youthsat",
+   "norad_id": 37388,
+   "status": "Mission complete",
+   "agency": "ISRO",
+   "orbit_sense": "Descending"
+  },
+  {
+   "mission": "Yunhai-1",
+   "full_name": "Yunhai-1",
+   "norad_id": 41857,
+   "status": "Operational (nominal)",
+   "agency": "CAST"
+  },
+  {
+   "mission": "Yunhai-1 03",
+   "full_name": "Yunhai-1 03",
+   "norad_id": 53877,
+   "status": "Operational (nominal)",
+   "agency": "CAST"
+  },
+  {
+   "mission": "Yunhai-2",
+   "full_name": "Yunhai-2",
+   "norad_id": 43909,
+   "status": "Operational (nominal)",
+   "agency": "CAST"
+  },
+  {
+   "mission": "Yunhai-3",
+   "full_name": "Yunhai-3",
+   "norad_id": 54235,
+   "status": "Operational (nominal)",
+   "agency": "CAST"
+  },
+  {
+   "mission": "Yunyao Aerospace Constellation",
+   "full_name": "Yunyao GNSS-RO",
+   "norad_id": 58758,
+   "status": "Operational (nominal)",
+   "agency": "YunYao Aerospace"
+  },
+  {
+   "mission": "ZACube-2",
+   "full_name": "ZACube-2",
+   "norad_id": 43907,
+   "status": "Mission complete",
+   "agency": "SANSA",
+   "orbit_sense": "Ascending",
+   "instruments": [
+    {
+     "name": "K-line Imager",
+     "type": "optical",
+     "swath_km": 71,
+     "resolution_m": 56.0
+    }
+   ]
+  },
+  {
+   "mission": "ZY-1-02C",
+   "full_name": "Zi Yuan 1 Number 2 Optical Mission of China",
+   "norad_id": 38038,
+   "status": "Mission complete",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD (ZY Series)",
+     "type": "optical",
+     "swath_km": 54,
+     "resolution_m": 2.1
+    },
+    {
+     "name": "PAN (ZY Series)",
+     "type": "optical",
+     "swath_km": 60,
+     "resolution_m": 5.0
+    }
+   ]
+  },
+  {
+   "mission": "ZY-1-02D",
+   "full_name": "Zi Yuan 1 Number 2 Optical Mission of China",
+   "norad_id": 44528,
+   "status": "Operational (nominal)",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD (ZY Series)",
+     "type": "optical",
+     "swath_km": 54,
+     "resolution_m": 2.1
+    },
+    {
+     "name": "PAN (ZY Series)",
+     "type": "optical",
+     "swath_km": 60,
+     "resolution_m": 5.0
+    }
+   ]
+  },
+  {
+   "mission": "ZY-1-02E",
+   "full_name": "Zi Yuan 1 Number 2 Optical Mission of China",
+   "norad_id": 50465,
+   "status": "Operational (nominal)",
+   "agency": "CRESDA",
+   "instruments": [
+    {
+     "name": "CCD (ZY Series)",
+     "type": "optical",
+     "swath_km": 54,
+     "resolution_m": 2.1
+    },
+    {
+     "name": "IR Camera (ZY-1-02E)",
+     "type": "optical"
+    },
+    {
+     "name": "PAN (ZY Series)",
+     "type": "optical",
+     "swath_km": 60,
+     "resolution_m": 5.0
+    }
+   ]
+  },
+  {
+   "mission": "ZY-3-01",
+   "full_name": "Zi Yuan 3 Number 1",
+   "norad_id": 38046,
+   "status": "Uncertain",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD (ZY Series)",
+     "type": "optical",
+     "swath_km": 54,
+     "resolution_m": 2.1
+    },
+    {
+     "name": "MUX (ZY-3-01)",
+     "type": "optical",
+     "swath_km": 52,
+     "resolution_m": 6.0
+    }
+   ]
+  },
+  {
+   "mission": "ZY-3-02",
+   "full_name": "Zi Yuan 3 Number 2",
+   "norad_id": 41556,
+   "status": "Operational (extended)",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD (ZY Series)",
+     "type": "optical",
+     "swath_km": 54,
+     "resolution_m": 2.1
+    },
+    {
+     "name": "MUX (ZY-3-02)",
+     "type": "optical",
+     "swath_km": 50,
+     "resolution_m": 6.0
+    }
+   ]
+  },
+  {
+   "mission": "ZY-3-03",
+   "full_name": "Zi Yuan 3 Number 3",
+   "norad_id": 45939,
+   "status": "Operational (nominal)",
+   "agency": "CRESDA",
+   "orbit_sense": "Descending",
+   "instruments": [
+    {
+     "name": "CCD (ZY Series)",
+     "type": "optical",
+     "swath_km": 54,
+     "resolution_m": 2.1
+    },
+    {
+     "name": "MUX (ZY-3-02)",
+     "type": "optical",
+     "swath_km": 50,
+     "resolution_m": 6.0
+    }
+   ]
+  },
+  {
+   "mission": "ePOP on CASSIOPE",
+   "full_name": "Enhanced Polar Outflow Probe on the CAScade, Smallsat and IOnospheric Polar Explorer",
+   "aka": [
+    "CASSIOPE"
+   ],
+   "norad_id": 39265,
+   "status": "Operational (extended)",
+   "agency": "ESA"
+  }
+ ]
+}

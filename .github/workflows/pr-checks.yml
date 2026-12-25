@@ -25,13 +25,14 @@ jobs:
         id: detect
         run: |
           BASE_REF="origin/${{ github.base_ref }}"
-          git fetch origin "${{ github.base_ref }}" --depth=1
+          git fetch origin "${{ github.base_ref }}"
 
           CHANGED=$(git diff --name-only --diff-filter=ACMR "$BASE_REF"...HEAD)
           echo "Changed files:"
           echo "$CHANGED"
 
-          SERVERS=$(echo "$CHANGED" | grep '^servers/' | cut -d/ -f2 | sort -u || true)
+          # Only files inside servers/<name>/ belong to a server; servers/CONTRIBUTING.md does not.
+          SERVERS=$(echo "$CHANGED" | grep -E '^servers/[^/]+/' | cut -d/ -f2 | sort -u || true)
           SERVER_COUNT=$(echo "$SERVERS" | grep -c . || true)
 
           if [ "$SERVER_COUNT" -gt 0 ]; then
@@ -84,7 +85,7 @@ jobs:
       - name: Run structural validation
         run: |
           BASE_REF="origin/${{ github.base_ref }}"
-          git fetch origin "${{ github.base_ref }}" --depth=1
+          git fetch origin "${{ github.base_ref }}"
           python scripts/validate_pr.py --base-ref "$BASE_REF"
 
   # ─── Lint with ruff (runs independently) ─────────────────────────────
@@ -124,9 +125,19 @@ jobs:
 
       - name: Build image (${{ matrix.server }})
         run: |
-          docker build \
+          if [ -f "servers/${{ matrix.server }}/Dockerfile" ]; then
+            DOCKERFILE="servers/${{ matrix.server }}/Dockerfile"
+          else
+            DOCKERFILE="shared/Dockerfile"
+          fi
+          EXTRA=()
+          if grep -q -- '--from=runtime' "$DOCKERFILE"; then
+            EXTRA+=(--build-context runtime=shared)
+          fi
+          docker buildx build \
             --platform linux/amd64 \
-            -f shared/Dockerfile \
+            -f "$DOCKERFILE" \
+            "${EXTRA[@]}" \
             "servers/${{ matrix.server }}"
 
   # ─── Require maintainer approval when shared infra is touched ─────────

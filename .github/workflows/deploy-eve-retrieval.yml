@@ -8,8 +8,9 @@ on:
       - "!servers/eve_retrieval/README.md"
       - "!servers/eve_retrieval/CITATION.cff"
       - "shared/**"
-      - "scripts/deploy_server.py"
-      - ".github/workflows/deploy-eve-retrieval.yml"
+  # Changes to scripts/deploy_server.py or to this workflow do not redeploy
+  # eve_retrieval to every environment: they apply at its next deploy. To apply
+  # them now, run this workflow by hand (Run workflow) and pick an environment.
   workflow_dispatch:
     inputs:
       env:
@@ -91,7 +92,8 @@ jobs:
           python-version: "3.13"
 
       - name: Install deploy dependencies
-        run: pip install boto3
+        # Pinned: this job also mints a back office token (sync step below).
+        run: pip install boto3==1.44.18
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -159,3 +161,14 @@ jobs:
             --execution-role-arn "${{ secrets.AGENTCORE_EXECUTION_ROLE_ARN }}" \
             --cognito-discovery-url "${{ secrets.COGNITO_DISCOVERY_URL }}" \
             --cognito-client-id "${{ secrets.COGNITO_CLIENT_ID }}"
+
+      # eve_retrieval_<env> is the runtime for that environment's back office.
+      # No secret: the call carries a GitHub OIDC token (the job already has
+      # id-token: write). Production creates the row disabled.
+      # See scripts/sync_backoffice.py.
+      - name: Sync eve_retrieval to the ${{ matrix.env }} back office
+        run: |
+          python scripts/sync_backoffice.py \
+            --server "${{ env.SERVER_NAME }}" \
+            --env "${{ matrix.env }}" \
+            --region "${{ env.AWS_REGION }}"

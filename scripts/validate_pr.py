@@ -4,18 +4,20 @@ Validate a pull request against the MCP server monorepo conventions.
 Checks performed (exit code 1 on any failure):
     1. Single-server scope — PR touches at most one server directory
     2. Required files      — server.py, requirements.txt and CITATION.cff exist
-    3. No secrets          — no .env, .pem, .key, credentials committed
-    4. Entrypoint schema   — server.py follows the AgentCore contract
-    5. requirements.txt    — non-empty, all deps have version constraints
-    6. .env.template       — only ${PLACEHOLDER} patterns, no leaked secrets
-    7. File size guard     — no file exceeds MAX_FILE_SIZE_MB
-    8. Hardcoded secrets   — scan source files for inline credentials
-    9. CITATION.cff        — valid Citation File Format 1.2.0
+    3. Server directory    — name matches AgentCore agentRuntimeName
+    4. No secrets          — no .env, .pem, .key, credentials committed
+    5. Entrypoint schema   — server.py follows the AgentCore contract
+    6. requirements.txt    — non-empty, all deps have version constraints
+    7. .env.template       — only ${PLACEHOLDER} patterns, no leaked secrets
+    8. File size guard     — no file exceeds MAX_FILE_SIZE_MB
+    9. Hardcoded secrets   — scan source files for inline credentials
+   10. CITATION.cff        — valid Citation File Format 1.2.0
+   11. deploy.yaml         — if present, only known settings (scripts/deploy_config.py)
 
 Non-blocking checks (warnings only — do NOT fail the build):
-   10. README citation     — README.md generated section matches CITATION.cff
+   12. README citation     — README.md generated section matches CITATION.cff
                              (.github/workflows/sync-readmes.yml writes it after merge)
-   11. Ruff lint           — run ruff on the server directory, report findings
+   13. Ruff lint           — run ruff on the server directory, report findings
 
 Usage:
     python scripts/validate_pr.py                     # auto-detect via git diff
@@ -34,6 +36,9 @@ from pathlib import Path
 from citation import CFF_FILENAME, README_FILENAME, load_cff, render_readme, validate_cff
 
 MAX_FILE_SIZE_MB = 5
+# CreateAgentRuntime agentRuntimeName. A hyphen is rejected.
+# https://docs.aws.amazon.com/bedrock-agentcore-control/latest/APIReference/API_CreateAgentRuntime.html
+SERVER_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,47}$")
 REQUIRED_SERVER_FILES = ["server.py", "requirements.txt", CFF_FILENAME]
 FORBIDDEN_FILE_PATTERNS = [
     "*.pem",
@@ -118,10 +123,15 @@ def get_changed_files(base_ref: str) -> list[str]:
 
 
 def extract_server_names(changed_files: list[str]) -> set[str]:
+    """Return the servers whose folder has a changed file.
+
+    A file directly under ``servers/``, such as ``servers/CONTRIBUTING.md``,
+    belongs to no server.
+    """
     servers: set[str] = set()
     for filepath in changed_files:
         parts = Path(filepath).parts
-        if len(parts) >= 2 and parts[0] == "servers":
+        if len(parts) >= 3 and parts[0] == "servers":
             servers.add(parts[1])
     return servers
 
@@ -165,6 +175,20 @@ def check_required_files(server_name: str) -> list[ValidationError]:
                 )
             )
     return errors
+
+
+def check_server_name(server_name: str) -> list[ValidationError]:
+    """The directory name is passed to AgentCore as agentRuntimeName."""
+    if SERVER_NAME_RE.fullmatch(server_name):
+        return []
+    return [
+        ValidationError(
+            "server-name",
+            f"servers/{server_name}: directory name must match "
+            "[A-Za-z][A-Za-z0-9_]{0,47}. AgentCore uses it as agentRuntimeName "
+            "and rejects hyphens. Use name_in_satellite, not name-in-satellite.",
+        )
+    ]
 
 
 def check_no_secrets(changed_files: list[str]) -> list[ValidationError]:
@@ -337,6 +361,17 @@ def check_env_template(server_name: str) -> list[ValidationError]:
             )
 
     return errors
+
+
+def check_deploy_config(server_name: str) -> list[ValidationError]:
+    """servers/<name>/deploy.yaml, if present, holds only settings deploy_config.py knows."""
+    from deploy_config import read_deploy_config  # scripts/ is on sys.path when this script runs
+
+    try:
+        read_deploy_config(Path("servers") / server_name)
+    except ValueError as exc:
+        return [ValidationError("deploy-config", str(exc))]
+    return []
 
 
 def check_file_sizes(changed_files: list[str]) -> list[ValidationError]:
@@ -520,11 +555,13 @@ def main() -> None:
 
     servers = extract_server_names(changed_files)
     for server_name in servers:
+        all_errors.extend(check_server_name(server_name))
         all_errors.extend(check_required_files(server_name))
         all_errors.extend(check_entrypoint_schema(server_name))
         all_errors.extend(check_requirements_txt(server_name))
         all_errors.extend(check_env_template(server_name))
         all_errors.extend(check_citation(server_name))
+        all_errors.extend(check_deploy_config(server_name))
         all_errors.extend(check_server_startup(server_name))
 
     infra_files = has_infra_changes(changed_files)
