@@ -143,6 +143,152 @@ def test_offline() -> None:
     assert "no official" in server._bathing_findings({"sites": [], "note": "no official classification"})[0]
     assert "could not be retrieved" in server._bathing_findings({"error": "timeout"})[0]
 
+    # Environment Agency (Great Britain): box query, distance computed here, no radius parameter
+    def uk_item(ident, name, lat, lon, label, risk, kind="CoastalBathingWater"):
+        return {
+            "eubwidNotation": ident,
+            "name": {"_value": name, "_lang": "en"},
+            "country": {"name": {"_value": "England"}},
+            "type": [
+                "http://environment.data.gov.uk/def/bathing-water/BathingWater",
+                f"http://environment.data.gov.uk/def/bathing-water/{kind}",
+            ],
+            "samplingPoint": {"lat": lat, "long": lon},
+            "latestComplianceAssessment": {
+                "_about": "http://environment.data.gov.uk/data/bathing-water-quality/compliance-rBWD/point/1/year/2026",
+                "complianceClassification": {"name": {"_value": label}},
+            },
+            "latestRiskPrediction": {
+                "expiresAt": {"_value": "2026-10-02T08:29:00"},
+                "riskLevel": {"name": {"_value": risk}},
+            },
+            "waterQualityImpactedByHeavyRain": False,
+        }
+
+    uk_items = [
+        uk_item("ukj2100-14950", "Brighton Central", 50.82026, -0.14584, "Excellent", "normal"),
+        uk_item("ukj2100-14900", "Brighton Kemptown", 50.81595, -0.12212, "Good", "increased"),
+        uk_item("ukj9999-1", "Far away", 50.86, -0.20, "Poor", "normal"),  # inside the box, beyond 5 km
+        {"eubwidNotation": "broken"},  # no sampling point: skipped
+    ]
+    seen = {"requests": 0, "params": None}
+
+    def uk_handler(request: httpx.Request) -> httpx.Response:
+        seen["requests"] += 1
+        seen["params"] = dict(request.url.params)
+        if seen["requests"] == 1:
+            return httpx.Response(429, text="You are making too many requests.")  # rate limit, then success
+        return httpx.Response(200, json={"result": {"items": uk_items}})
+
+    async def run_uk(handler, lat=50.8200, lon=-0.1450):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await server._official_bathing(client, lat, lon, 2026)
+
+    real_sleep = server.asyncio.sleep
+
+    async def no_wait(_seconds):  # do not really wait 3 s for the retry
+        await real_sleep(0)
+
+    server.asyncio.sleep = no_wait
+    try:
+        official = asyncio.run(run_uk(uk_handler))
+    finally:
+        server.asyncio.sleep = real_sleep
+    assert seen["requests"] == 2, seen  # one retry after the 429
+    assert "min-samplingPoint.lat" in seen["params"] and "dist" not in seen["params"], seen["params"]
+    assert official["source"] == server.UK_SOURCE and official["basis"] == server.UK_BASIS
+    names = [s["name"] for s in official["sites"]]
+    assert names[0] == "Brighton Central" and "Far away" not in names and "broken" not in names, names
+    first = official["sites"][0]
+    assert (first["latest_classification"], first["latest_season"], first["water_type"]) == (
+        "Excellent",
+        2026,
+        "Coastal",
+    )
+    assert first["pollution_risk_forecast"]["pollution_risk"] == "normal", first
+    notes = " ".join(server._bathing_findings(official))
+    assert "Environment Agency" in notes and "Excellent in 2026" in notes and "pollution-risk forecast" in notes, notes
+    assert not server._in_great_britain(48.85, 2.35) and server._in_great_britain(51.5, -0.12)  # Paris no, London yes
+    failed = asyncio.run(run_uk(lambda request: httpx.Response(500)))
+    assert "error" in failed and failed["source"] == server.UK_SOURCE, failed
+    empty = asyncio.run(run_uk(lambda request: httpx.Response(200, json={"result": {"items": []}})))
+    assert empty["sites"] == [] and "no official" in empty["note"], empty
+
+    # USGS field measurements (USA): bbox + explicit dates, latest value per parameter, nearest stations
+    def usgs_feature(station, code, day, value, unit, stat, lon, lat):
+        return {
+            "type": "Feature",
+            "properties": {
+                "monitoring_location_id": station,
+                "parameter_code": code,
+                "statistic_id": stat,
+                "time": day,
+                "value": value,
+                "unit_of_measure": unit,
+                "approval_status": "Provisional",
+            },
+            "geometry": {"type": "Point", "coordinates": [lon, lat]},
+        }
+
+    usgs_data = {
+        "00010": [
+            usgs_feature("USGS-A", "00010", "2026-12-01", "3.0", "degC", "00003", -81.70, 41.50),
+            usgs_feature("USGS-A", "00010", "2026-12-06", "1.6", "degC", "00003", -81.70, 41.50),  # later wins
+            usgs_feature("USGS-A", "00010", "2026-12-07", "9.9", "degC", "00001", -81.70, 41.50),  # max, not mean
+            usgs_feature("USGS-FAR", "00010", "2026-12-06", "5.0", "degC", "00003", -80.00, 41.50),  # outside radius
+        ],
+        "63680": [usgs_feature("USGS-A", "63680", "2026-10-20", "12", "_FNU", "00003", -81.70, 41.50)],
+        "00400": [{"properties": {"parameter_code": "00400"}}],  # malformed: skipped
+    }
+    usgs_seen = {"requests": [], "headers": None}
+
+    def usgs_handler(request: httpx.Request) -> httpx.Response:
+        usgs_seen["requests"].append(dict(request.url.params))
+        usgs_seen["headers"] = dict(request.headers)
+        if len(usgs_seen["requests"]) == 1:
+            return httpx.Response(429, text="slow down")
+        return httpx.Response(200, json={"features": usgs_data.get(request.url.params["parameter_code"], [])})
+
+    async def run_usgs(handler, lat=41.50, lon=-81.70, day=Date(2026, 12, 27)):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await server._field_measurements(client, lat, lon, day)
+
+    real_sleep = server.asyncio.sleep
+    server.asyncio.sleep = no_wait
+    try:
+        field = asyncio.run(run_usgs(usgs_handler))
+    finally:
+        server.asyncio.sleep = real_sleep
+    assert len(usgs_seen["requests"]) == 6, usgs_seen["requests"]  # 5 parameters + 1 retry after the 429
+    sent = usgs_seen["requests"][1]
+    assert "bbox" in sent and "/" in sent["datetime"] and "api_key" not in sent and "P30D" not in sent["datetime"], sent
+    assert field["source"] == server.USGS_SOURCE and [s["station"] for s in field["stations"]] == ["USGS-A"], field
+    temp = field["stations"][0]["measurements"]["water_temperature"]
+    assert (temp["value"], temp["date"], temp["statistic_code"]) == (1.6, "2026-12-06", "00003"), temp
+    assert field["stations"][0]["measurements"]["turbidity"]["unit"] == "FNU"
+    assert "_rank" not in temp and "ph" not in field["stations"][0]["measurements"]
+    said = " ".join(server._field_findings(field))
+    assert "USGS station USGS-A" in said and "21 days before" in said and "_FNU" not in said, said
+    assert "FNU" in said and server.USGS_RADIUS_KM == 25.0 and server.USGS_LOOKBACK_DAYS == 60
+    assert asyncio.run(run_usgs(usgs_handler, lat=48.85, lon=2.35)) is None  # Paris: not asked
+    assert server._field_findings(None) == []
+    assert "error" in asyncio.run(run_usgs(lambda request: httpx.Response(500)))
+    none_found = asyncio.run(run_usgs(lambda request: httpx.Response(200, json={"features": []})))
+    assert none_found["stations"] == [] and "No USGS station" in none_found["note"], none_found
+    server.os.environ["USGS_API_KEY"] = "test-key"
+    try:
+        asyncio.run(run_usgs(lambda request: httpx.Response(200, json={"features": []})))
+        keyed = {}
+
+        def keyed_handler(request: httpx.Request) -> httpx.Response:
+            keyed.update(request.headers)
+            return httpx.Response(200, json={"features": []})
+
+        asyncio.run(run_usgs(keyed_handler))
+    finally:
+        del server.os.environ["USGS_API_KEY"]
+    assert keyed.get("x-api-key") == "test-key" and "test-key" not in str(none_found)
+
     # Relative and written dates, with "today" fixed to Friday 9 Oct 2026
     today = Date(2026, 10, 9)
     expected = {
@@ -256,7 +402,9 @@ async def test_live() -> None:
     assert out["recovery"]["status"] == "recovered", out["recovery"]
     assert len(json.dumps(out)) < 8000  # compact enough for the model to read
 
-    out = json.loads(await server.get_water_quality(start_date="2024-07-28", latitude=45.0, longitude=12.4, radius_km=40))
+    out = json.loads(
+        await server.get_water_quality(start_date="2024-07-28", latitude=45.0, longitude=12.4, radius_km=40)
+    )
     assert "too large" in out["error"]
     # "tomorrow": the latest clear image up to today, labelled as not a forecast
     out = json.loads(
@@ -265,9 +413,7 @@ async def test_live() -> None:
     assert "error" not in out and "date_note" in out and "not a prediction" in out["findings"][0], out
     assert out["observation"]["date"] <= Date.today().isoformat()
     out = json.loads(
-        await server.get_water_quality(
-            start_date="tomorrow", end_date="2099-01-01", latitude=45.49, longitude=10.6
-        )
+        await server.get_water_quality(start_date="tomorrow", end_date="2099-01-01", latitude=45.49, longitude=10.6)
     )
     assert "nothing to compare yet" in out["error"], out
     print("live checks passed")

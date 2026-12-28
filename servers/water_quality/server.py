@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
 import re
 from datetime import date as Date
 from datetime import datetime, timedelta
@@ -81,6 +82,58 @@ BATHING_SEARCH_KM = 5.0
 BATHING_MAX_SITES = 3
 EEA_TIMEOUT_S = 30
 EEA_SOURCE = "EEA bathing water quality, EU Bathing Water Directive 2006/7/EC (discomap.eea.europa.eu, WISE_BWD)"
+
+# Official classification of bathing waters in Great Britain, from the Environment Agency (Defra Data
+# Services, Open Government Licence v3). It is a linked-data API with no radius search: sites are
+# selected with a latitude/longitude box (min-/max-samplingPoint.lat/long) and the distance is computed here.
+UK_BWQ_URL = "https://environment.data.gov.uk/doc/bathing-water.json"
+UK_TIMEOUT_S = 30
+UK_PAGE_SIZE = 50
+UK_USER_AGENT = "eve-water-quality-mcp/0.1 (satellite water quality screening)"
+UK_SOURCE = (
+    "Environment Agency bathing water quality, England (Defra Data Services, environment.data.gov.uk/bwq, "
+    "Open Government Licence v3)"
+)
+# Rough box around Great Britain: inside it the UK service is asked, because the EEA no longer covers the UK.
+UK_BOX = (49.8, 55.9, -8.7, 1.9)  # south, north, west, east
+UK_BASIS = (
+    "Official annual classification of designated bathing waters (Excellent > Good > Sufficient > Poor), "
+    "assessed by the Environment Agency from E. coli and intestinal enterococci measured at the site over "
+    "four seasons. It is the site's track record, not a measurement on the visit day. The pollution-risk "
+    "forecast is the Environment Agency's own daily short-term prediction, valid until the time given."
+)
+# Measured water data in the USA from the USGS Water Data OGC API (daily values at monitoring stations).
+# The USA has no official bathing classification, so this is reported separately as field measurements.
+# The key is optional (higher rate limit) and is read from the environment, never stored in the code.
+USGS_DAILY_URL = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
+USGS_TIMEOUT_S = 25
+USGS_RADIUS_KM = 25.0
+USGS_LOOKBACK_DAYS = 60
+USGS_MAX_STATIONS = 3
+USGS_LIMIT = 1000
+USGS_USER_AGENT = "eve-water-quality-mcp/0.1 (satellite water quality screening)"
+USGS_SOURCE = "USGS Water Data APIs, daily values (api.waterdata.usgs.gov/ogcapi, public domain)"
+# USGS parameter code -> name; daily statistic preference: mean (00003), median (00008), then any.
+USGS_PARAMETERS = {
+    "00010": "water_temperature",
+    "00300": "dissolved_oxygen",
+    "00400": "ph",
+    "63680": "turbidity",
+    "32316": "chlorophyll_a",
+}
+USGS_STATISTIC_ORDER = ("00003", "00008")
+# south, north, west, east: lower 48, Alaska, Hawaii, Puerto Rico
+USGS_BOXES = (
+    (24.4, 49.6, -125.0, -66.9),
+    (54.0, 71.5, -170.0, -130.0),
+    (18.5, 22.5, -161.0, -154.5),
+    (17.8, 18.6, -67.4, -65.2),
+)
+USGS_BASIS = (
+    "Daily values measured by USGS sensors and samplers at monitoring stations (often on rivers, not at the "
+    "swimming spot). Provisional values may change. These are measurements of the water, not a bathing-water "
+    "classification: the USA has no equivalent official grade, and bacteria are not included."
+)
 BATHING_BASIS = (
     "Official classification of designated bathing sites per season (Excellent > Good > Sufficient > Poor), "
     "assessed by the national authority from measured E. coli and intestinal enterococci over four seasons. "
@@ -607,8 +660,127 @@ def _site_entry(site: dict, seasons: dict[int, str]) -> dict:
     }
 
 
+def _in_great_britain(lat: float, lon: float) -> bool:
+    south, north, west, east = UK_BOX
+    return south <= lat <= north and west <= lon <= east
+
+
+def _ld(value):
+    """Value of a linked-data node: {'_value': 'x'} -> 'x', plain values unchanged, else None."""
+    if isinstance(value, dict):
+        return value.get("_value")
+    return value if isinstance(value, (str, int, float, bool)) else None
+
+
+async def _uk_get(client: httpx.AsyncClient, params: dict) -> dict:
+    """GET on the Environment Agency API; one retry after a pause when it answers 429 (rate limit)."""
+    for attempt in (0, 1):
+        resp = await client.get(UK_BWQ_URL, params=params, headers={"User-Agent": UK_USER_AGENT})
+        if resp.status_code == 429 and attempt == 0:
+            await asyncio.sleep(3)
+            continue
+        resp.raise_for_status()
+        return resp.json()
+    raise RuntimeError("unreachable")
+
+
+def _uk_site(item: dict, lat: float, lon: float) -> dict | None:
+    point = item.get("samplingPoint") or {}
+    s_lat, s_lon = point.get("lat"), point.get("long")
+    ident = item.get("eubwidNotation")
+    if not isinstance(s_lat, (int, float)) or not isinstance(s_lon, (int, float)) or not ident:
+        return None
+    compliance = item.get("latestComplianceAssessment") or {}
+    label = _ld((compliance.get("complianceClassification") or {}).get("name"))
+    year = re.search(r"/year/(\d{4})", str(compliance.get("_about", "")))
+    types = " ".join(item["type"]) if isinstance(item.get("type"), list) else str(item.get("type", ""))
+    risk = item.get("latestRiskPrediction") or {}
+    risk_level = _ld((risk.get("riskLevel") or {}).get("name"))
+    return {
+        "id": ident,
+        "name": _ld(item.get("name")),
+        "country": _ld((item.get("country") or {}).get("name")),
+        "water_type": "Coastal"
+        if "CoastalBathingWater" in types
+        else "Inland"
+        if "InlandBathingWater" in types
+        else None,
+        "distance_km": round(_haversine_km(lat, lon, s_lat, s_lon), 2),
+        "classification": label,
+        "season": int(year.group(1)) if year else None,
+        "forecast": {
+            "pollution_risk": risk_level,
+            "valid_until": _ld(risk.get("expiresAt")),
+            "heavy_rain_affects_quality": item.get("waterQualityImpactedByHeavyRain"),
+        }
+        if risk_level
+        else None,
+        "profile_link": f"https://environment.data.gov.uk/bwq/profiles/profile.html?site={ident}",
+    }
+
+
+async def _uk_sites(client: httpx.AsyncClient, lat: float, lon: float) -> list[dict]:
+    """Designated bathing waters within BATHING_SEARCH_KM, nearest first (box query, then exact distance)."""
+    dlat = BATHING_SEARCH_KM / 111.0
+    dlon = BATHING_SEARCH_KM / (111.0 * max(math.cos(math.radians(lat)), 0.2))
+    data = await _uk_get(
+        client,
+        {
+            "min-samplingPoint.lat": f"{lat - dlat:.5f}",
+            "max-samplingPoint.lat": f"{lat + dlat:.5f}",
+            "min-samplingPoint.long": f"{lon - dlon:.5f}",
+            "max-samplingPoint.long": f"{lon + dlon:.5f}",
+            "_pageSize": UK_PAGE_SIZE,
+        },
+    )
+    items = (data.get("result") or {}).get("items") or []
+    sites = [s for s in (_uk_site(i, lat, lon) for i in items if isinstance(i, dict)) if s]
+    sites = [s for s in sites if s["distance_km"] <= BATHING_SEARCH_KM]
+    sites.sort(key=lambda s: s["distance_km"])
+    return sites[:BATHING_MAX_SITES]
+
+
+async def _official_bathing_uk(client: httpx.AsyncClient, lat: float, lon: float) -> dict:
+    """Nearest designated bathing waters in Great Britain from the Environment Agency. Never raises."""
+    try:
+        sites = await asyncio.wait_for(_uk_sites(client, lat, lon), UK_TIMEOUT_S)
+    except Exception as exc:
+        return {"error": f"Environment Agency bathing-water sites could not be retrieved: {exc}", "source": UK_SOURCE}
+    if not sites:
+        return {
+            "sites": [],
+            "search_radius_km": BATHING_SEARCH_KM,
+            "note": f"No Environment Agency bathing water within {BATHING_SEARCH_KM:g} km, so there is no official "
+            "classification for this spot. The service covers England (and Wales); Scotland and Northern Ireland "
+            "are not included. This is not a sign of good or bad quality.",
+            "source": UK_SOURCE,
+        }
+    entries = []
+    for s in sites:
+        entry = {
+            "name": s["name"],
+            "id": s["id"],
+            "country": s["country"],
+            "water_type": s["water_type"],
+            "distance_km": s["distance_km"],
+            "latest_classification": s["classification"],
+            "latest_season": s["season"],
+            "classification_by_season": {str(s["season"]): s["classification"]}
+            if s["season"] and s["classification"]
+            else {},
+            "profile_link": s["profile_link"],
+        }
+        if s["forecast"]:
+            entry["pollution_risk_forecast"] = s["forecast"]
+        entries.append(entry)
+    return {"basis": UK_BASIS, "search_radius_km": BATHING_SEARCH_KM, "sites": entries, "source": UK_SOURCE}
+
+
 async def _official_bathing(client: httpx.AsyncClient, lat: float, lon: float, visit_year: int) -> dict:
-    """Nearest designated EU bathing sites and their classification. Never raises."""
+    """Nearest designated bathing sites and their classification: Environment Agency in Great Britain,
+    EEA elsewhere in Europe. Never raises."""
+    if _in_great_britain(lat, lon):
+        return await _official_bathing_uk(client, lat, lon)
     try:
         sites = await asyncio.wait_for(_eea_sites(client, lat, lon), EEA_TIMEOUT_S)
     except Exception as exc:
@@ -642,7 +814,7 @@ async def _official_bathing(client: httpx.AsyncClient, lat: float, lon: float, v
 
 def _bathing_findings(official: dict) -> list[str]:
     if "error" in official:
-        return ["Official EU bathing-water data could not be retrieved this time."]
+        return ["Official bathing-water data could not be retrieved this time."]
     if not official.get("sites"):
         return [official["note"]]
     nearest = official["sites"][0]
@@ -650,11 +822,19 @@ def _bathing_findings(official: dict) -> list[str]:
         return [
             f"The nearest official bathing site, {nearest['name']} ({nearest['distance_km']} km), has no classification yet."
         ]
+    uk = official.get("source") == UK_SOURCE
     notes = [
-        f"Official EU bathing-water classification of the nearest site, {nearest['name']} "
-        f"({nearest['distance_km']} km away, {str(nearest['water_type']).lower()}): "
+        f"Official {'Environment Agency' if uk else 'EU'} bathing-water classification of the nearest site, "
+        f"{nearest['name']} ({nearest['distance_km']} km away, {str(nearest['water_type']).lower()}): "
         f"{nearest['latest_classification']} in {nearest['latest_season']}, based on measured E. coli and enterococci."
     ]
+    forecast = nearest.get("pollution_risk_forecast")
+    if forecast and forecast.get("pollution_risk"):
+        valid = f", valid until {forecast['valid_until']}" if forecast.get("valid_until") else ""
+        notes.append(
+            f"The Environment Agency's short-term pollution-risk forecast for {nearest['name']} is "
+            f"'{forecast['pollution_risk']}'{valid}. This is a prediction, not a measurement."
+        )
     poor = [site["name"] for site in official["sites"] if site["latest_classification"] == "Poor"]
     if poor:
         notes.append(
@@ -662,6 +842,138 @@ def _bathing_findings(official: dict) -> list[str]:
             "authorities must take measures such as advising against bathing."
         )
     return notes
+
+
+def _in_usgs_area(lat: float, lon: float) -> bool:
+    return any(s <= lat <= n and w <= lon <= e for s, n, w, e in USGS_BOXES)
+
+
+async def _usgs_get(client: httpx.AsyncClient, params: dict) -> dict:
+    """GET on the USGS API; one retry after a pause on 429. The optional key goes in a header."""
+    headers = {"User-Agent": USGS_USER_AGENT}
+    key = os.environ.get("USGS_API_KEY")
+    if key:
+        headers["X-Api-Key"] = key
+    for attempt in (0, 1):
+        resp = await client.get(USGS_DAILY_URL, params=params, headers=headers)
+        if resp.status_code == 429 and attempt == 0:
+            await asyncio.sleep(3)
+            continue
+        resp.raise_for_status()
+        return resp.json()
+    raise RuntimeError("unreachable")
+
+
+def _usgs_pick(features: list[dict], lat: float, lon: float) -> dict[str, dict]:
+    """Per station, the latest value of each parameter (preferred statistic first), within the radius."""
+    stations: dict[str, dict] = {}
+    for feat in features:
+        if not isinstance(feat, dict):
+            continue
+        props, geom = feat.get("properties") or {}, feat.get("geometry") or {}
+        coords = geom.get("coordinates")
+        name = USGS_PARAMETERS.get(str(props.get("parameter_code")))
+        station = props.get("monitoring_location_id")
+        if not name or not station or not isinstance(coords, list) or len(coords) < 2:
+            continue
+        try:
+            value = float(props["value"])
+            day = str(props["time"])[:10]
+            Date.fromisoformat(day)
+            dist = _haversine_km(lat, lon, float(coords[1]), float(coords[0]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if dist > USGS_RADIUS_KM:
+            continue
+        stat = str(props.get("statistic_id"))
+        rank = USGS_STATISTIC_ORDER.index(stat) if stat in USGS_STATISTIC_ORDER else len(USGS_STATISTIC_ORDER)
+        entry = stations.setdefault(station, {"station": station, "distance_km": round(dist, 2), "measurements": {}})
+        current = entry["measurements"].get(name)
+        if current is None or (rank, -Date.fromisoformat(day).toordinal()) < (
+            current["_rank"],
+            -Date.fromisoformat(current["date"]).toordinal(),
+        ):
+            entry["measurements"][name] = {
+                "value": value,
+                "unit": str(props.get("unit_of_measure") or "").lstrip("_"),
+                "date": day,
+                "statistic_code": stat,
+                "approval_status": props.get("approval_status"),
+                "_rank": rank,
+            }
+    return stations
+
+
+async def _field_measurements(client: httpx.AsyncClient, lat: float, lon: float, day: Date) -> dict | None:
+    """Latest USGS daily water measurements near a point in the USA. None outside the USA. Never raises."""
+    if not _in_usgs_area(lat, lon):
+        return None
+    end = min(day, Date.today())
+    start = end - timedelta(days=USGS_LOOKBACK_DAYS)
+    dlat = USGS_RADIUS_KM / 111.0
+    dlon = USGS_RADIUS_KM / (111.0 * max(math.cos(math.radians(lat)), 0.2))
+    bbox = f"{lon - dlon:.5f},{lat - dlat:.5f},{lon + dlon:.5f},{lat + dlat:.5f}"
+
+    async def one(code: str) -> list[dict]:
+        data = await _usgs_get(
+            client,
+            {
+                "f": "json",
+                "limit": USGS_LIMIT,
+                "bbox": bbox,
+                "datetime": f"{start.isoformat()}/{end.isoformat()}",
+                "parameter_code": code,
+            },
+        )
+        return data.get("features") or []
+
+    try:
+        results = await asyncio.wait_for(asyncio.gather(*(one(c) for c in USGS_PARAMETERS)), USGS_TIMEOUT_S)
+    except Exception as exc:
+        return {"error": f"USGS measurements could not be retrieved: {exc}", "source": USGS_SOURCE}
+    stations = _usgs_pick([f for feats in results for f in feats], lat, lon)
+    ordered = sorted(stations.values(), key=lambda s: (-len(s["measurements"]), s["distance_km"]))
+    ordered = sorted(ordered[: USGS_MAX_STATIONS * 2], key=lambda s: s["distance_km"])[:USGS_MAX_STATIONS]
+    for s in ordered:
+        s["profile_link"] = f"https://waterdata.usgs.gov/monitoring-location/{s['station']}/"
+        for m in s["measurements"].values():
+            m.pop("_rank", None)
+    base = {
+        "basis": USGS_BASIS,
+        "search_radius_km": USGS_RADIUS_KM,
+        "window": {"from": start.isoformat(), "to": end.isoformat()},
+        "source": USGS_SOURCE,
+    }
+    if not ordered:
+        return {
+            **base,
+            "stations": [],
+            "note": f"No USGS station within {USGS_RADIUS_KM:g} km reported temperature, oxygen, pH, turbidity or "
+            f"chlorophyll between {start} and {end}. This is not a sign of good or bad quality.",
+        }
+    return {**base, "stations": ordered}
+
+
+def _field_findings(field: dict | None) -> list[str]:
+    if not field or "error" in field:
+        return ["USGS field measurements could not be retrieved this time."] if field else []
+    if not field.get("stations"):
+        return [field["note"]]
+    s = field["stations"][0]
+    end = Date.fromisoformat(field["window"]["to"])
+
+    def age(day: str) -> str:
+        days = (end - Date.fromisoformat(day)).days
+        return day + (", the reference day" if days == 0 else f", {days} day{'s' if days != 1 else ''} before")
+
+    parts = [
+        f"{name.replace('_', ' ')} {m['value']:g} {m['unit']} ({age(m['date'])}, {str(m['approval_status']).lower()})"
+        for name, m in s["measurements"].items()
+    ]
+    return [
+        f"USGS station {s['station']} ({s['distance_km']} km away) measured: {'; '.join(parts)}. "
+        "Station data describe the water at the station, not necessarily at the swimming spot."
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -898,10 +1210,11 @@ async def _snapshot_report(
     center_lat, center_lon = (area[1] + area[3]) / 2, (area[0] + area[2]) / 2
     try:
         async with httpx.AsyncClient(timeout=90) as client:
-            (current, checked), (history, _), official = await asyncio.gather(
+            (current, checked), (history, _), official, field = await asyncio.gather(
                 _usable_scenes(client, feature, win_start, win_end, max_scenes=1, target=anchor),
                 _usable_scenes(client, feature, base_start, base_end, max_scenes=4, target=base_end),
                 _official_bathing(client, center_lat, center_lon, day.year),
+                _field_measurements(client, center_lat, center_lon, day),
             )
     except httpx.HTTPError as exc:
         return json.dumps({"error": f"Planetary Computer request failed: {exc}"})
@@ -920,6 +1233,7 @@ async def _snapshot_report(
                 ),
                 "location": location,
                 "official_bathing_water": official,
+                **({"field_measurements": field} if field else {}),
             }
         )
 
@@ -929,7 +1243,7 @@ async def _snapshot_report(
     baseline = _baseline(history)
     change = _change(scene, baseline)
     summary, reason = _indicators(described, change)
-    findings = [*_findings(described, change), *_bathing_findings(official)]
+    findings = [*_findings(described, change), *_bathing_findings(official), *_field_findings(field)]
     return json.dumps(
         {
             "indicators": summary,
@@ -941,10 +1255,11 @@ async def _snapshot_report(
             "baseline": baseline or {"note": "No clear image found in the baseline period."},
             "change": change,
             "official_bathing_water": official,
+            **({"field_measurements": field} if field else {}),
             "indicators_basis": INDICATORS_BASIS,
             "findings": [future, *findings] if future else findings,
             "caveats": CAVEATS,
-            "sources": [*SOURCES, EEA_SOURCE],
+            "sources": [*SOURCES, official.get("source", EEA_SOURCE), *([USGS_SOURCE] if field else [])],
         }
     )
 
@@ -971,12 +1286,13 @@ async def _period_report(
     center_lat, center_lon = (area[1] + area[3]) / 2, (area[0] + area[2]) / 2
     try:
         async with httpx.AsyncClient(timeout=90) as client:
-            (history, _), (after, checked), official = await asyncio.gather(
+            (history, _), (after, checked), official, field = await asyncio.gather(
                 _usable_scenes(
                     client, feature, base_end - timedelta(days=baseline_days), base_end, max_scenes=4, target=base_end
                 ),
                 _usable_scenes(client, feature, end, after_end, max_scenes=12, max_checked=24),
                 _official_bathing(client, center_lat, center_lon, start.year),
+                _field_measurements(client, center_lat, center_lon, after_end),
             )
     except httpx.HTTPError as exc:
         return json.dumps({"error": f"Planetary Computer request failed: {exc}"})
@@ -993,6 +1309,7 @@ async def _period_report(
                 "location": location,
                 "baseline": baseline,
                 "official_bathing_water": official,
+                **({"field_measurements": field} if field else {}),
             }
         )
 
@@ -1014,10 +1331,16 @@ async def _period_report(
             "first_clear_after_period": first,
             "after_period": rows,
             "official_bathing_water": official,
+            **({"field_measurements": field} if field else {}),
             "indicators_basis": INDICATORS_BASIS,
-            "findings": [*_findings(first, first["change"]), recovery["note"], *_bathing_findings(official)],
+            "findings": [
+                *_findings(first, first["change"]),
+                recovery["note"],
+                *_bathing_findings(official),
+                *_field_findings(field),
+            ],
             "caveats": CAVEATS,
-            "sources": [*SOURCES, EEA_SOURCE],
+            "sources": [*SOURCES, official.get("source", EEA_SOURCE), *([USGS_SOURCE] if field else [])],
         }
     )
 
@@ -1065,10 +1388,11 @@ async def get_water_quality(
         image after the period, not the whole period.
       - baseline: the same indicators before the date, to tell an unusual event (bloom, flood
         sediment) from the normal state of the water.
-      - official_bathing_water: the official EU classification (Excellent / Good / Sufficient /
+      - official_bathing_water: the official classification (Excellent / Good / Sufficient /
         Poor) of up to 3 designated bathing sites within 5 km, from measured E. coli and
-        enterococci (EEA). It is each site's record by season, not a measurement on the day;
-        outside the EU, or away from designated sites, the list is empty.
+        enterococci: the Environment Agency in Great Britain (with its daily pollution-risk
+        forecast), the EEA elsewhere in the EU. It is each site's record by season, not a
+        measurement on the day; elsewhere, or away from designated sites, the list is empty.
       - findings: short plain-language notes. Always pass on the caveats: satellites do not
         measure bacteria, pollutants or toxins in fish, and are no substitute for official
         bathing-water monitoring.
