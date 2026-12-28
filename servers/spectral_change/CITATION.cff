@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: If you use this MCP server, please cite it using the metadata from this file.
+type: software
+title: Spectral Change MCP Server
+abstract: >-
+  MCP server that measures how much a place changed between two periods, and
+  when, with a Sentinel-2 spectral index. It picks an index from the Awesome
+  Spectral Indices catalogue, computes hectares of increase and decrease and a
+  change map from Sentinel-2 L2A on the Copernicus Data Space Ecosystem, and
+  returns cloud-masked time series with trend and change point.
+authors:
+  - given-names: Raima
+keywords:
+  - mcp
+  - earth-observation
+  - change-detection
+  - spectral-indices
+  - sentinel-2
+license: Apache-2.0

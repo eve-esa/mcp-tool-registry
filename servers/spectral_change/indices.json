@@ -1,0 +1,44 @@
+{
+  "NDVI": {
+    "use_case": "vegetation",
+    "bands": ["B08", "B04"],
+    "expression": "(N - R) / (N + R)",
+    "recommended_range": [-1, 1],
+    "default": true
+  },
+  "MNDWI": {
+    "use_case": "water",
+    "bands": ["B03", "B11"],
+    "expression": "(G - S1) / (G + S1)",
+    "recommended_range": [-1, 1],
+    "default": true
+  },
+  "NDWI": {
+    "use_case": "water",
+    "bands": ["B03", "B08"],
+    "expression": "(G - N) / (G + N)",
+    "recommended_range": [-1, 1],
+    "default": false
+  },
+  "BSI": {
+    "use_case": "soil",
+    "bands": ["B11", "B04", "B08", "B02"],
+    "expression": "((S1 + R) - (N + B)) / ((S1 + R) + (N + B))",
+    "recommended_range": [-1, 1],
+    "default": true
+  },
+  "NBR": {
+    "use_case": "vegetation",
+    "bands": ["B08", "B12"],
+    "expression": "(N - S2) / (N + S2)",
+    "recommended_range": [-1, 1],
+    "default": false
+  },
+  "EVI": {
+    "use_case": "vegetation",
+    "bands": ["B08", "B04", "B02"],
+    "expression": "2.5 * (N - R) / (N + 6 * R - 7.5 * B + 1)",
+    "recommended_range": [-1, 1],
+    "default": false
+  }
+}
