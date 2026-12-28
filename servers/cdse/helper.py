@@ -24,6 +24,7 @@ import base64
 import hashlib
 import io
 import logging
+import math
 import os
 from pathlib import Path
 
@@ -60,12 +61,15 @@ def _image_file(
     end_date: str,
     width: int,
     height: int,
+    output_format: str = "jpeg",
+    key_extra: str = "",
 ) -> Path:
-    """Stable JPEG name under ``CDSE_SAVE_DIR``."""
+    """Stable file name under ``CDSE_SAVE_DIR`` (``.jpg`` or ``.tif``)."""
     digest = hashlib.sha1(
-        f"{collection_type}|{bbox}|{start_date}|{end_date}|{width}|{height}".encode()
+        f"{collection_type}|{bbox}|{start_date}|{end_date}|{width}|{height}|{output_format}|{key_extra}".encode()
     ).hexdigest()[:8]
-    return _SAVE_DIR / f"{collection_type}_{start_date}_{end_date}_{digest}.jpg"
+    suffix = "tif" if output_format == "geotiff" else "jpg"
+    return _SAVE_DIR / f"{collection_type}_{start_date}_{end_date}_{digest}.{suffix}"
 
 
 def _write_image(path: Path, image_bytes: bytes) -> tuple[str, int]:
@@ -127,14 +131,21 @@ def _fetch(
     height: int = 512,
     data_filter_extra: dict | None = None,
     processing_options: dict | None = None,
+    output_format: str = "jpeg",
 ) -> dict:
     """
     Low-level POST to the Sentinel Hub Process API.
 
+    ``output_format`` is ``"jpeg"`` (a picture, default) or ``"geotiff"``
+    (a data file; the evalscript must return FLOAT32 values).
+
     Returns a dict with keys:
-        image_b64, media_type, width, height, collection,
+        image_b64 (None for geotiff), media_type, width, height, collection,
         evalscript, path, size_bytes
     """
+    if output_format not in ("jpeg", "geotiff"):
+        raise ValueError("output_format must be 'jpeg' or 'geotiff'.")
+    media_type = "image/tiff" if output_format == "geotiff" else "image/jpeg"
     data_filter: dict = {
         "timeRange": {
             "from": start_date + "T00:00:00Z",
@@ -165,7 +176,7 @@ def _fetch(
             "width": width,
             "height": height,
             "responses": [
-                {"identifier": "default", "format": {"type": "image/jpeg"}}
+                {"identifier": "default", "format": {"type": media_type}}
             ],
         },
         "evalscript": evalscript,
@@ -175,7 +186,7 @@ def _fetch(
     headers = {
         "Authorization": "Bearer " + token,
         "Content-Type": "application/json",
-        "Accept": "image/jpeg",
+        "Accept": media_type,
     }
 
     logger.info(
@@ -197,12 +208,13 @@ def _fetch(
 
     # Actual dimensions via Pillow
     actual_w, actual_h = width, height
-    try:
-        from PIL import Image as PILImage
-        img = PILImage.open(io.BytesIO(image_bytes))
-        actual_w, actual_h = img.size
-    except Exception:
-        pass
+    if output_format == "jpeg":
+        try:
+            from PIL import Image as PILImage
+            img = PILImage.open(io.BytesIO(image_bytes))
+            actual_w, actual_h = img.size
+        except Exception:
+            pass
 
     image_path, size_bytes = _write_image(
         _image_file(
@@ -212,14 +224,20 @@ def _fetch(
             end_date=end_date,
             width=width,
             height=height,
+            output_format=output_format,
+            key_extra=evalscript,
         ),
         image_bytes,
     )
     logger.info("Saved to %s", image_path)
 
     return {
-        "image_b64": base64.b64encode(image_bytes).decode("ascii"),
-        "media_type": "image/jpeg",
+        # A GeoTIFF is a data file: the caller reads it from `path`, not inline.
+        "image_b64": (
+            None if output_format == "geotiff"
+            else base64.b64encode(image_bytes).decode("ascii")
+        ),
+        "media_type": media_type,
         "width": actual_w,
         "height": actual_h,
         "collection": collection_type,
@@ -417,6 +435,46 @@ def _es_s2_custom_bands(bands: list[str]) -> str:
         f"function evaluatePixel(s){{return[{returns}]}}"
     )
 
+def _es_s2_raw_float(bands: list[str], include_scl: bool = False) -> str:
+    """Raw reflectance of ``bands`` as FLOAT32, in the order given (for GeoTIFF).
+
+    With ``include_scl`` the L2A Scene Classification Layer is appended as the
+    last band (class numbers 0-11, e.g. 8/9 cloud, 3 shadow, 10 cirrus, 11 snow).
+    """
+    names = list(bands) + (["SCL"] if include_scl else [])
+    bands_js = ", ".join(f'"{b}"' for b in names)
+    units_js = ", ".join(
+        '"DN"' if b == "SCL" else '"REFLECTANCE"' for b in names
+    )
+    returns = ", ".join(f"s.{b}" for b in names)
+    return (
+        "//VERSION=3\n"
+        "function setup(){return{"
+        f"input:[{{bands:[{bands_js}],units:[{units_js}]}}],"
+        f'output:{{id:"default",bands:{len(names)},sampleType:"FLOAT32"}}'
+        "}}\n"
+        f"function evaluatePixel(s){{return[{returns}]}}"
+    )
+
+
+_MAX_PX = 2500  # Sentinel Hub Process API limit per side
+
+
+def _size_from_resolution(bbox: list[float], resolution_m: float) -> tuple[int, int]:
+    """Pixels (width, height) so one pixel is about resolution_m metres.
+
+    Coarsens the resolution if either side would exceed the 2500 px API limit.
+    """
+    if resolution_m <= 0:
+        raise ValueError("resolution_m must be positive.")
+    west, south, east, north = bbox
+    mid_lat = math.radians((south + north) / 2)
+    metres_x = 111_320 * math.cos(mid_lat) * (east - west)
+    metres_y = 110_574 * (north - south)
+    res = max(resolution_m, metres_x / _MAX_PX, metres_y / _MAX_PX)
+    return max(1, round(metres_x / res)), max(1, round(metres_y / res))
+
+
 def fectch_sentinel2(
     bbox: list[float],
     start_date: str,
@@ -431,17 +489,40 @@ def fectch_sentinel2(
     harmonize_values: bool = False,
     width: int = 512,
     height: int = 512,
+    output_format: str = "jpeg",
+    include_scl: bool = False,
+    resolution_m: float | None = None,
 ) -> dict:
 
     """
     Fetch a Sentinel-2 L1C/L2A images.
+
+    ``resolution_m`` (e.g. 20) sets width/height from the bbox so one pixel is
+    about that many metres (coarsened if it would exceed 2500 px per side).
+    When given it overrides ``width``/``height``.
 
     Presets
     -------
     "true_color"  – Natural colour RGB: R=B04, G=B03, B=B02,
     "ndvi" - vegetation index : (NIR - Red) / (NIR + Red)
 
+    ``output_format="geotiff"`` returns a data file instead of a picture:
+    raw reflectance of ``custom_bands`` as FLOAT32, one GeoTIFF band per
+    entry, in the order given. Use it when another tool will compute on the
+    values. It needs ``custom_bands`` (or your own FLOAT32 ``evalscript``).
+    ``include_scl=True`` (L2A only) appends the cloud/shadow/snow class layer
+    as the last band, so the caller can drop bad pixels.
     """
+    if resolution_m is not None:
+        width, height = _size_from_resolution(bbox, resolution_m)
+    if include_scl and (output_format != "geotiff" or collection != "L2A"):
+        raise ValueError("include_scl=True needs output_format='geotiff' and collection='L2A'.")
+    if output_format == "geotiff" and evalscript is None:
+        if not custom_bands:
+            raise ValueError("output_format='geotiff' needs custom_bands=, e.g. ['B04','B08'].")
+        if not validate_bands(custom_bands, _S2_BANDS):
+            raise ValueError(f"Unidentifed band in Sentinel-2, Choose from the followinfg bands : {_S2_BANDS}")
+        evalscript = _es_s2_raw_float(custom_bands, include_scl)
     if evalscript is None:
         if custom_bands:
             if validate_bands(custom_bands, _S2_BANDS):
@@ -479,6 +560,7 @@ def fectch_sentinel2(
         height=height,
         data_filter_extra=df_extra,
         processing_options=proc,
+        output_format=output_format,
     )
 
 
