@@ -63,7 +63,12 @@ MIN_READABLE_SHARE = 0.5  # reject an image when less than half of its water pix
 # 50 µg/L = moderate probability of adverse health effects.
 WHO_CHL_LOW = 10.0
 WHO_CHL_MODERATE = 50.0
-NDCI_DETECTION = 0.0  # below this the chlorophyll-a fit is not reliable
+# The chlorophyll-a curve (Mishra & Mishra 2012) was fitted on turbid, productive water. It already
+# gives 14 µg/L at NDCI 0 and ~25 µg/L at NDCI 0.1, so below a clear bloom level it cannot say
+# "low" or "moderate" against the WHO steps. It is used only from NDCI 0.1 up; below that the
+# tool reports the NDCI class and no µg/L number.
+NDCI_DETECTION = 0.1
+NDCI_NO_BLOOM_SIGNAL = "no clear bloom signal"
 
 # Official EU bathing-water classification (Bathing Water Directive 2006/7/EC), from the EEA.
 # The map service finds designated sites near a point (classifications to 2022); the SQL API
@@ -316,9 +321,9 @@ def _hist_summary(counts: list[float], edges: list[float]) -> dict | None:
 def _chl_from_ndci(ndci: float) -> float | None:
     """Approximate chlorophyll-a (µg/L) from NDCI, Mishra & Mishra (2012) fit.
 
-    The fit was calibrated on productive waters and gives at least ~5 µg/L for any NDCI,
-    overestimating clear lakes. Below NDCI 0 (~14 µg/L) it returns None rather than a
-    number that could be read against the WHO thresholds.
+    The fit was calibrated on turbid, productive waters where clear water was never sampled.
+    It already gives 14 µg/L at NDCI 0, above the WHO 10 µg/L step, so below NDCI_DETECTION
+    (0.1, ~25 µg/L) it returns None rather than a number that could be read against WHO.
     """
     if ndci < NDCI_DETECTION:
         return None
@@ -327,7 +332,11 @@ def _chl_from_ndci(ndci: float) -> float | None:
 
 
 def _algae_level(ndci: float) -> str:
-    """WHO 2003 bands on the chlorophyll-a estimate; below the reliable range it is low."""
+    """WHO 2003 steps on the chlorophyll-a estimate, used only at a clear bloom level (NDCI >= 0.1).
+
+    Below that there is no µg/L number, so the level is "low" meaning "no clear bloom signal in
+    NDCI". It is an NDCI class, not a WHO "relatively low" statement.
+    """
     chl = _chl_from_ndci(ndci)
     if chl is None:
         return "low"
@@ -336,6 +345,17 @@ def _algae_level(ndci: float) -> str:
     if chl >= WHO_CHL_LOW:
         return "moderate"
     return "low"
+
+
+def _who_guidance(chl: float | None) -> str | None:
+    """WHO 2003 wording for a chlorophyll-a estimate; None when there is no estimate."""
+    if chl is None:
+        return None
+    if chl >= WHO_CHL_MODERATE:
+        return "moderate probability of adverse health effects (WHO 2003, 50 µg/L, if cyanobacteria dominate)"
+    if chl >= WHO_CHL_LOW:
+        return "relatively low probability of adverse health effects (WHO 2003, 10 µg/L, if cyanobacteria dominate)"
+    return "below the WHO 10 µg/L step"
 
 
 def _turbidity_level(ndti: float) -> str:
@@ -670,9 +690,13 @@ def _describe(scene: dict) -> dict:
             "chl_a_ug_per_l_p90_est": chl_p90,
             "level": _algae_level(ndci["median"]),
             "hotspot_level": _algae_level(ndci["p90"]),
+            "who_guidance": _who_guidance(chl_median),
             "level_basis": (
-                "WHO 2003 recreational guidance: <10 µg/L low, 10-50 moderate, >=50 high. "
-                "chl_a is null when NDCI < 0: below ~14 µg/L the estimate is unreliable, reported as low"
+                f"NDCI < {NDCI_DETECTION}: '{NDCI_NO_BLOOM_SIGNAL}' (level low), no µg/L value, because the "
+                "chlorophyll-a curve already gives 14 µg/L at NDCI 0 and was fitted on turbid, productive water. "
+                f"NDCI >= {NDCI_DETECTION}: chlorophyll-a estimate against the WHO 2003 recreational steps, "
+                "10 µg/L = relatively low and 50 µg/L = moderate probability of adverse health effects "
+                "(cyanobacteria dominant); tool levels: <50 moderate, >=50 high"
             ),
         },
         "sentinel2_items": scene["items"],
@@ -1032,8 +1056,9 @@ async def get_water_quality(
 
     Both results contain:
       - indicators (first key): 'normal', 'elevated' or 'strongly elevated', from fixed rules on
-        turbidity and algae (algae follow WHO 2003 recreational guidance: <10 low, 10-50 moderate,
-        >=50 µg/L chlorophyll-a high). Report it as returned; do not raise or lower it. It says
+        turbidity and algae (algae: NDCI below 0.1 is 'no clear bloom signal' with no µg/L value; from NDCI 0.1 up
+        the chlorophyll-a estimate follows WHO 2003 recreational steps, 10 µg/L relatively low and
+        50 µg/L moderate probability of adverse health effects). Report it as returned; do not raise or lower it. It says
         what the water looks like from space, NOT whether bathing is safe: do not turn it into
         swimming advice ("safe", "avoid", "take care"). For bathing safety point to
         official_bathing_water and local advisories. For a period it describes the first clear

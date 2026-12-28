@@ -51,10 +51,15 @@ def test_offline() -> None:
     )
     assert [i["id"][-15:] for i in groups["2023-08-02"]] == ["20240101T000000", "20230803T010101"], groups
 
-    assert server._chl_from_ndci(-0.05) is None  # the fit would say ~10 µg/L: unreliable, not reported
-    assert server._algae_level(-0.05) == "low"
-    assert server._chl_delta(-0.05, 0.1) is None and server._chl_delta(0.1, 0.0) == 10.6
-    assert server._algae_level(0.05) == "moderate"
+    # The curve gives 14 µg/L at NDCI 0, above the WHO 10 µg/L step: no number below NDCI 0.1
+    assert server._chl_from_ndci(-0.05) is None and server._chl_from_ndci(0.0) is None
+    assert server._chl_from_ndci(0.05) is None and server._chl_from_ndci(0.099) is None
+    assert server._algae_level(-0.05) == "low" and server._algae_level(0.0) == "low"
+    assert server._algae_level(0.05) == "low"  # no clear bloom signal, not a WHO "relatively low"
+    assert server._chl_from_ndci(0.1) == 24.6 and server._algae_level(0.1) == "moderate"
+    assert server._chl_delta(-0.05, 0.1) is None and server._chl_delta(0.3, 0.1) == 32.8
+    assert server._who_guidance(None) is None
+    assert "relatively low" in server._who_guidance(24.6) and "moderate probability" in server._who_guidance(57.4)
     assert server._algae_level(0.3) == "high"
     assert server._turbidity_level(0.05) == "high"
 
@@ -94,7 +99,9 @@ def test_offline() -> None:
             ndci={"mean": -0.013, "p10": -0.05, "median": -0.013, "p90": 0.018},
         )
     )
-    assert bolsena["algae"]["level"] == "low" and bolsena["algae"]["hotspot_level"] == "moderate", bolsena
+    # NDCI 0.018 is below the clear-bloom level (0.1): no µg/L number, so no hotspot level either
+    assert bolsena["algae"]["level"] == "low" and bolsena["algae"]["hotspot_level"] == "low", bolsena
+    assert bolsena["algae"]["chl_a_ug_per_l_p90_est"] is None and bolsena["algae"]["who_guidance"] is None
     assert server._indicators(bolsena, None)[0] == "normal"
     # Dark water: the index bands keep only pixels above the noise floor (raw 20, or 1020 with the offset)
     assert "(B04>1020)" in server._expression(True) and "(B04>20)" in server._expression(False)
