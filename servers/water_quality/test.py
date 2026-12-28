@@ -72,9 +72,14 @@ def test_offline() -> None:
         "ndti": {"mean": 0.03, "p10": -0.05, "median": 0.03, "p90": 0.1},
         "ndci": {"mean": 0.3, "p10": 0.2, "median": 0.3, "p90": 0.35},
     }
-    baseline = {"ndti_median": -0.2, "ndci_median": -0.08, "chl_a_ug_per_l_est": 8.5}
+    baseline = {
+        "ndti_median": -0.2,
+        "ndti_spread": 0.05,
+        "ndci_median": -0.08,
+        "ndci_spread": 0.02,
+    }
     notes = " ".join(server._findings(server._describe(scene), server._change(scene, baseline)))
-    assert "cannot be confirmed" in notes and "algae are growing" not in notes, notes
+    assert "cannot be confirmed" in notes and "algae may be growing" not in notes, notes
     summary, reason = server._indicators(server._describe(scene), server._change(scene, baseline))
     assert summary == "strongly elevated" and "very muddy" in reason, reason
     # No advice without a source in the findings
@@ -86,7 +91,12 @@ def test_offline() -> None:
         ndti={"mean": -0.5, "p10": -0.55, "median": -0.5, "p90": -0.48},
         ndci={"mean": -0.05, "p10": -0.06, "median": -0.05, "p90": -0.02},
     )
-    clear_base = {"ndti_median": -0.40, "ndci_median": -0.01, "chl_a_ug_per_l_est": None}
+    clear_base = {
+        "ndti_median": -0.40,
+        "ndti_spread": 0.03,
+        "ndci_median": -0.01,
+        "ndci_spread": 0.02,
+    }
     described, change = server._describe(clear), server._change(clear, clear_base)
     assert change["algae_vs_baseline"] == "similar" and change["turbidity_vs_baseline"] == "lower", change
     assert server._indicators(described, change)[0] == "normal"
@@ -103,19 +113,92 @@ def test_offline() -> None:
     assert bolsena["algae"]["level"] == "low" and bolsena["algae"]["hotspot_level"] == "low", bolsena
     assert bolsena["algae"]["chl_a_ug_per_l_p90_est"] is None and bolsena["algae"]["who_guidance"] is None
     assert server._indicators(bolsena, None)[0] == "normal"
-    # Dark water: the index bands keep only pixels above the noise floor (raw 20, or 1020 with the offset)
-    assert "(B04>1020)" in server._expression(True) and "(B04>20)" in server._expression(False)
+    # A rise inside the low range is reported, but it does not raise the summary
     assert server._indicators(described, dict(change, algae_vs_baseline="higher")) == (
-        "elevated",
-        "algae higher than in the preceding months",
+        "normal",
+        "algae and turbidity low, but algae higher than the baseline",
     )
 
-    # Recovery is judged on turbidity: day 33 still muddy, day 48 back to the baseline
+    # "higher" needs a step above 0.05 and above 1.5 times the normal spread of the baseline
+    assert server._versus(-0.30, -0.40, 0.03) == "higher"
+    assert server._versus(-0.30, -0.40, 0.08) == "similar"  # inside the normal spread
+    assert server._versus(-0.36, -0.40, 0.01) == "similar"  # steady lake, but a small step
+    assert server._versus(-0.50, -0.40, 0.03) == "lower"
+    # Po river, May 2023: one muddy image in the baseline (-0.007) must not hide the flood
+    po = [-0.147, -0.007, -0.047, -0.132, -0.223, -0.167, -0.257, -0.197]
+    assert server._versus(-0.022, -0.157, server._spread(po)) == "higher"
+    assert server._versus(-0.132, -0.157, server._spread(po)) == "similar"
+
+    # Dark water: the limit (raw 20, or 1020 with the offset) is a mask of its own; the index bands keep all water
+    ndti_band, _, _, readable_band, _ = server._expression(True).split(";")
+    assert "(B04>1020)" in readable_band and "1020" not in ndti_band
+    assert "(B04>20)" in server._expression(False).split(";")[3]
+
+    # Fewer than 3 images are no baseline, and there is nothing to compare with
+    def image(day: str, ndti: float, area: float = 300.0) -> dict:
+        return dict(clear, date=day, water_area_ha=area, ndti={"median": ndti, "p90": ndti})
+
+    years = [image("2023-08-10", -0.40), image("2024-08-08", -0.48), image("2025-08-12", -0.44)]
+    base = server._baseline(years, "same weeks")
+    assert (base["ndti_median"], base["ndti_spread"], base["scenes"]) == (-0.44, 0.059, 3), base
+    few = server._baseline(years[:2], "same weeks")
+    assert "Too few" in few["note"] and server._change(clear, few) is None, few
+
+    # Water hidden by cloud: the image with the usual water area is preferred; a really low level is kept
+    hidden, full = image("2026-08-09", -0.4, area=90.0), image("2026-08-14", -0.4, area=290.0)
+    assert server._full_view([hidden, full], years) == [full]
+    assert server._full_view([hidden], years) == [hidden] and hidden["water_share_of_usual"] == 0.3
+    assert "30% of the usual water area" in " ".join(server._findings(server._describe(hidden), None))
+
+    # A tile without data in the box has null means: it is skipped, not an error
+    class NoData:
+        status_code = 200
+
+        async def post(self, *args, **kwargs):
+            return self
+
+        def json(self) -> dict:
+            band = {"valid_pixels": 0, "mean": None, "histogram": [[0.0], [1.0, 3.0]]}
+            return {"properties": {"statistics": {str(i): band for i in range(5)}}}
+
+    assert asyncio.run(server._item_statistics(NoData(), {"id": "x", "properties": {}}, feature)) is None
+
+    # The sun height decides too: below 20 degrees ESA advises against using the reflectance
+    async def scene_at(zenith: float | None, readable: float = 0.3) -> dict:
+        async def stats(client, item, feature):
+            hist = ([500.0], [1.5, 1.6])
+            return {
+                "ndti_hist": hist,
+                "ndci_hist": hist,
+                "pixels": 1000,
+                "water_fraction": 0.5,
+                "readable_fraction": readable,
+                "cloud_fraction": 0.0,
+            }
+
+        original, server._item_statistics = server._item_statistics, stats
+        try:
+            props = {} if zenith is None else {"s2:mean_solar_zenith": zenith}
+            return await server._scene(None, "2026-01-01", [{"id": "x", "properties": props}], {})
+        finally:
+            server._item_statistics = original
+
+    assert asyncio.run(scene_at(65.0))["usable"] and asyncio.run(scene_at(None))["usable"]
+    assert not asyncio.run(scene_at(71.0))["usable"]
+    assert not asyncio.run(scene_at(40.0, readable=0.2))["usable"]  # 40% of the water is readable: too dark
+
+    # Recovery is judged on turbidity and needs two clear images in a row back at the baseline
     def row(day: int, turbidity: str | None) -> dict:
         return {"date": f"day{day}", "days_after_period": day, "turbidity_vs_baseline": turbidity}
 
-    rec = server._recovery([row(3, "higher"), row(33, "higher"), row(48, "similar"), row(53, "higher")])
+    rec = server._recovery([row(3, "higher"), row(33, "higher"), row(48, "similar"), row(53, "lower")])
     assert rec["status"] == "recovered" and (rec["last_elevated_day"], rec["back_to_baseline_day"]) == (33, 48), rec
+    # One image back at the baseline, then higher again: not recovered yet (Po, Jul-Aug 2023)
+    rec = server._recovery([row(3, "higher"), row(48, "similar"), row(53, "higher"), row(60, "higher")])
+    assert rec["status"] == "not_recovered" and rec["last_elevated_day"] == 60, rec
+    rec = server._recovery([row(3, "higher"), row(8, "similar"), row(13, "similar"), row(60, "higher")])
+    assert rec["status"] == "recovered" and rec["higher_again_dates"] == ["day60"], rec
+    assert server._recovery([row(3, "higher"), row(8, "similar")])["status"] == "possibly_recovered"
     assert server._recovery([row(3, "higher"), row(20, "higher")])["status"] == "not_recovered"
     assert server._recovery([row(3, "lower")])["status"] == "no_effect_seen"
     assert server._recovery([row(3, None)])["status"] == "unknown"
@@ -142,6 +225,11 @@ def test_offline() -> None:
     assert "Poor in 2024" in notes and "advising against bathing" in notes, notes
     assert "no official" in server._bathing_findings({"sites": [], "note": "no official classification"})[0]
     assert "could not be retrieved" in server._bathing_findings({"error": "timeout"})[0]
+    request = httpx.Request("GET", "https://example.org/a?long=address")
+    refused = httpx.HTTPStatusError(
+        "Client error for url", request=request, response=httpx.Response(403, request=request)
+    )
+    assert server._short_error(refused) == "HTTP 403" and server._short_error(TimeoutError()) == "no answer in time"
 
     # Environment Agency (Great Britain): box query, distance computed here, no radius parameter
     def uk_item(ident, name, lat, lon, label, risk, kind="CoastalBathingWater"):

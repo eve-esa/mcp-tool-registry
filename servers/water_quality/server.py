@@ -33,6 +33,7 @@ import os
 import re
 from datetime import date as Date
 from datetime import datetime, timedelta
+from statistics import median
 
 import httpx
 from mcp.server.fastmcp import FastMCP
@@ -54,10 +55,32 @@ MIN_WATER_PIXELS = 100  # 1 ha of open water at 10 m
 MAX_LOCAL_CLOUD = 0.2  # cloud + cloud shadow fraction inside the area
 PIXEL_HA = 0.01  # one 10 m pixel
 SCENE_CLOUD_PREFILTER = 80  # tile-wide eo:cloud_cover, before the local check
-# Dark water: below this surface reflectance a band is at the noise floor of the (land-tuned) L2A
-# correction, and a ratio of two such bands is noise. Raw value 20, or 1020 with the +1000 offset.
+# Dark water: over very dark water the (land-tuned) L2A correction leaves values around zero, and a ratio
+# of two such bands is noise. A water pixel counts as readable when B03, B04 and B05 are all above
+# MIN_REFLECTANCE (raw value 20, or 1020 with the +1000 offset). The limit only accepts or rejects a whole
+# image: removing single pixels shifts the median of the ones that stay.
+# 0.002 is our own choice, not a published value. On 67 clear images of 10 European lakes (summer and winter
+# 2025/26) it rejected 26 dark ones, 17 of which gave a "moderate" or "high" level without the limit.
+# 0.005 also rejected clear summer images (Ohrid, Maggiore).
 MIN_REFLECTANCE = 0.002
-MIN_READABLE_SHARE = 0.5  # reject an image when less than half of its water pixels are above that floor
+MIN_READABLE_SHARE = 0.5
+# ESA: L2A reflectance with a sun zenith angle above 70 degrees "should not be used for quantitative/scientific
+# analysis" (Sentinel-2 L2A Data Quality Report, June 2022, section 5.4). That is a sun lower than 20 degrees.
+MIN_SUN_ELEVATION = 20.0
+# Cloud, shadow or haze over the water can pass a cloud limit measured over the whole box. An image that shows
+# less than this share of the usual water area is used only when there is no better one.
+MIN_WATER_SHARE = 0.5
+
+# Baseline of a single day: the same weeks in earlier years, so that a normal summer is compared with summers.
+BASELINE_YEARS = 3
+SEASON_DAYS = 15  # days before and after the same date in each earlier year
+SCENES_PER_YEAR = 2
+MIN_BASELINE_SCENES = 3  # with fewer images there is no baseline: one or two do not show the normal spread
+# "higher" and "lower": the step from the baseline median must be larger than 0.05 and than 1.5 times the normal
+# spread of the baseline images. Both numbers are our own choice. On 54 normal images of 4 lakes this gave 9 false
+# "higher" (19 with the 0.05 step alone), and it still saw all 6 muddy images after the Po flood of May 2023.
+INDEX_STEP = 0.05
+SPREAD_FACTOR = 1.5
 
 # WHO (2003) Guidelines for safe recreational water environments, Vol. 1, ch. 8:
 # chlorophyll-a with cyanobacteria dominance, 10 µg/L = relatively low and
@@ -151,7 +174,9 @@ CAVEATS = [
     "Satellite indices do not measure bacteria (E. coli, enterococci), chemical pollutants, "
     "or toxins in fish. Check official bathing-water results and local advisories.",
     "NDTI and NDCI are relative indicators. The chlorophyll-a value is an approximate "
-    "empirical estimate, not a lab measurement, and NDCI also responds to sediment.",
+    "empirical estimate, not a lab measurement, and NDCI also responds to sediment. The estimate was "
+    "fitted on MERIS satellite bands and has not been calibrated for Sentinel-2.",
+    "The reflectance is corrected for land, not for water, so very clear or dark water is less certain.",
     "Only open-water pixels are used. Rivers narrower than about 60 m, and shallow or "
     "very muddy water, may be missed or mixed with land.",
     "Sentinel-2 cannot see through clouds, so the nearest clear image may be days away from the requested date.",
@@ -331,20 +356,19 @@ def _has_offset(properties: dict) -> bool:
 
 
 def _expression(offset: bool) -> str:
-    """Four bands: shifted NDTI and NDCI on readable water, water mask, cloud mask.
+    """Five bands: shifted NDTI and NDCI on water, water mask, readable-water mask, cloud mask.
 
-    Readable water = water (SCL 6) where B03, B04 and B05 are above the noise floor. Over dark water
-    (low winter sun) the atmospheric correction can push red to zero or below and the ratios turn
-    into noise; those pixels are left out here, and _scene() rejects an image where most water is dark.
+    Water is SCL 6. Readable water also has B03, B04 and B05 above MIN_REFLECTANCE; _scene() uses its share
+    to reject an image that is too dark.
     """
     o = "-2000" if offset else ""
     floor = round(MIN_REFLECTANCE * 10000) + (1000 if offset else 0)
     water = "(SCL==6)"
+    ndti = f"((B04-B03)/(B04+B03{o})+{SHIFT:g})*{water}"
+    ndci = f"((B05-B04)/(B05+B04{o})+{SHIFT:g})*{water}"
     readable = f"((SCL==6)&(B03>{floor})&(B04>{floor})&(B05>{floor}))"
-    ndti = f"((B04-B03)/(B04+B03{o})+{SHIFT:g})*{readable}"
-    ndci = f"((B05-B04)/(B05+B04{o})+{SHIFT:g})*{readable}"
     cloud = "(SCL==3)|(SCL==8)|(SCL==9)|(SCL==10)"
-    return ";".join([ndti, ndci, water, cloud])
+    return ";".join([ndti, ndci, water, readable, cloud])
 
 
 def _hist_summary(counts: list[float], edges: list[float]) -> dict | None:
@@ -433,7 +457,13 @@ async def _search(client: httpx.AsyncClient, feature: dict, start: Date, end: Da
         "query": {"eo:cloud_cover": {"lt": SCENE_CLOUD_PREFILTER}},
         "limit": 200,
         "fields": {
-            "include": ["id", "properties.datetime", "properties.eo:cloud_cover", "properties.s2:processing_baseline"]
+            "include": [
+                "id",
+                "properties.datetime",
+                "properties.eo:cloud_cover",
+                "properties.s2:processing_baseline",
+                "properties.s2:mean_solar_zenith",
+            ]
         },
     }
     resp = await client.post(PC_STAC_SEARCH_URL, json=body)
@@ -458,14 +488,17 @@ async def _item_statistics(client: httpx.AsyncClient, item: dict, feature: dict)
     if resp.status_code != 200:
         return None
     bands = list(resp.json().get("properties", {}).get("statistics", {}).values())
-    if len(bands) != 4:
+    if len(bands) != 5:
         return None
-    ndti, ndci, water, cloud = bands
+    ndti, ndci, water, readable, cloud = bands
+    if not water["valid_pixels"]:  # the tile has no data in this box: every mean is null
+        return None
     return {
         "ndti_hist": tuple(ndti["histogram"]),
         "ndci_hist": tuple(ndci["histogram"]),
         "pixels": water["valid_pixels"],
         "water_fraction": water["mean"],
+        "readable_fraction": readable["mean"],
         "cloud_fraction": cloud["mean"],
     }
 
@@ -481,9 +514,10 @@ async def _scene(client: httpx.AsyncClient, day: str, items: list[dict], feature
     if not candidates:
         return None
     best, item = max(candidates, key=lambda c: (c[0]["pixels"], -c[0]["cloud_fraction"]))
-    water_pixels = int(sum(best["ndti_hist"][0]))  # readable water pixels only
-    water_total = round(best["pixels"] * best["water_fraction"])
-    readable_share = water_pixels / water_total if water_total else 0.0
+    water_pixels = round(best["pixels"] * best["water_fraction"])
+    readable_share = best["readable_fraction"] / best["water_fraction"] if best["water_fraction"] else 0.0
+    zenith = item["properties"].get("s2:mean_solar_zenith")  # missing on a few items
+    sun = None if zenith is None else round(90 - zenith, 1)
     scene = {
         "date": day,
         "items": [item["id"]],
@@ -493,12 +527,16 @@ async def _scene(client: httpx.AsyncClient, day: str, items: list[dict], feature
         "cloud_fraction_local": round(best["cloud_fraction"], 3),
         "ndti": _hist_summary(*best["ndti_hist"]),
         "ndci": _hist_summary(*best["ndci_hist"]),
-        "water_readable_share": round(min(readable_share, 1.0), 3),
+        "water_readable_share": round(readable_share, 3),
+        "sun_elevation_deg": sun,
     }
     scene["usable"] = (
         water_pixels >= MIN_WATER_PIXELS
+        and scene["ndti"] is not None
+        and scene["ndci"] is not None
         and scene["cloud_fraction_local"] <= MAX_LOCAL_CLOUD
         and readable_share >= MIN_READABLE_SHARE
+        and (sun is None or sun >= MIN_SUN_ELEVATION)
     )
     return scene
 
@@ -552,11 +590,46 @@ async def _usable_scenes(
     return usable[:max_scenes], checked
 
 
+async def _same_season_scenes(client: httpx.AsyncClient, feature: dict, day: Date) -> list[dict]:
+    """Clear scenes from the same weeks as `day` in the BASELINE_YEARS years before it, oldest first."""
+    middles = [day - timedelta(days=round(365.25 * years)) for years in range(BASELINE_YEARS, 0, -1)]
+    span = timedelta(days=SEASON_DAYS)
+    found = await asyncio.gather(
+        *(_usable_scenes(client, feature, m - span, m + span, SCENES_PER_YEAR, target=m) for m in middles)
+    )
+    return sorted((scene for scenes, _ in found for scene in scenes), key=lambda s: s["date"])
+
+
+def _full_view(scenes: list[dict], reference: list[dict]) -> list[dict]:
+    """The scenes that show the usual water area; the input unchanged when none does (a real low water level).
+
+    The cloud limit is measured over the whole box, land included, so a cloud on the water itself can pass it.
+    The water then loses area compared with the `reference` scenes, whatever hides it. Each scene gets
+    `water_share_of_usual`.
+    """
+    areas = sorted(s["water_area_ha"] for s in reference)
+    if len(areas) < MIN_BASELINE_SCENES:
+        return scenes
+    usual = areas[len(areas) // 2]
+    for scene in scenes:
+        scene["water_share_of_usual"] = round(scene["water_area_ha"] / usual, 2)
+    return [s for s in scenes if s["water_share_of_usual"] >= MIN_WATER_SHARE] or scenes
+
+
 # ---------------------------------------------------------------------------
 # Official bathing-water classification (EEA)
 # ---------------------------------------------------------------------------
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _short_error(exc: Exception) -> str:
+    """The reason in a few words: httpx puts the whole request address into its message."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        return "no answer in time"
+    return (str(exc).splitlines() or [""])[0][:120] or type(exc).__name__
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -745,7 +818,10 @@ async def _official_bathing_uk(client: httpx.AsyncClient, lat: float, lon: float
     try:
         sites = await asyncio.wait_for(_uk_sites(client, lat, lon), UK_TIMEOUT_S)
     except Exception as exc:
-        return {"error": f"Environment Agency bathing-water sites could not be retrieved: {exc}", "source": UK_SOURCE}
+        return {
+            "error": f"Environment Agency bathing-water sites could not be retrieved: {_short_error(exc)}",
+            "source": UK_SOURCE,
+        }
     if not sites:
         return {
             "sites": [],
@@ -784,7 +860,7 @@ async def _official_bathing(client: httpx.AsyncClient, lat: float, lon: float, v
     try:
         sites = await asyncio.wait_for(_eea_sites(client, lat, lon), EEA_TIMEOUT_S)
     except Exception as exc:
-        return {"error": f"EEA bathing-water sites could not be retrieved: {exc}", "source": EEA_SOURCE}
+        return {"error": f"EEA bathing-water sites could not be retrieved: {_short_error(exc)}", "source": EEA_SOURCE}
     if not sites:
         return {
             "sites": [],
@@ -930,7 +1006,7 @@ async def _field_measurements(client: httpx.AsyncClient, lat: float, lon: float,
     try:
         results = await asyncio.wait_for(asyncio.gather(*(one(c) for c in USGS_PARAMETERS)), USGS_TIMEOUT_S)
     except Exception as exc:
-        return {"error": f"USGS measurements could not be retrieved: {exc}", "source": USGS_SOURCE}
+        return {"error": f"USGS measurements could not be retrieved: {_short_error(exc)}", "source": USGS_SOURCE}
     stations = _usgs_pick([f for feats in results for f in feats], lat, lon)
     ordered = sorted(stations.values(), key=lambda s: (-len(s["measurements"]), s["distance_km"]))
     ordered = sorted(ordered[: USGS_MAX_STATIONS * 2], key=lambda s: s["distance_km"])[:USGS_MAX_STATIONS]
@@ -988,7 +1064,9 @@ def _describe(scene: dict) -> dict:
         "date": scene["date"],
         "water_area_ha": scene["water_area_ha"],
         "cloud_fraction_local": scene["cloud_fraction_local"],
+        "water_share_of_usual": scene.get("water_share_of_usual"),
         "water_readable_share": scene.get("water_readable_share"),
+        "sun_elevation_deg": scene.get("sun_elevation_deg"),
         "turbidity": {
             "ndti_median": ndti["median"],
             "ndti_p90": ndti["p90"],
@@ -1015,19 +1093,19 @@ def _describe(scene: dict) -> dict:
     }
 
 
-def _baseline(scenes: list[dict]) -> dict | None:
-    if not scenes:
-        return None
-    ndti = sorted(s["ndti"]["median"] for s in scenes)
-    ndci = sorted(s["ndci"]["median"] for s in scenes)
-    mid = len(scenes) // 2
-    ndti_med = ndti[mid] if len(scenes) % 2 else round((ndti[mid - 1] + ndti[mid]) / 2, 3)
-    ndci_med = ndci[mid] if len(scenes) % 2 else round((ndci[mid - 1] + ndci[mid]) / 2, 3)
+def _baseline(scenes: list[dict], period: str) -> dict:
+    """Median and spread of the baseline scenes, or only a note when there are too few to compare with."""
+    found = {"period": period, "scenes": len(scenes), "dates": [s["date"] for s in scenes]}
+    if len(scenes) < MIN_BASELINE_SCENES:
+        return {**found, "note": f"Too few clear images for a baseline (at least {MIN_BASELINE_SCENES} needed)."}
+    ndti, ndci = [s["ndti"]["median"] for s in scenes], [s["ndci"]["median"] for s in scenes]
+    ndci_med = round(median(ndci), 3)
     return {
-        "scenes": len(scenes),
-        "dates": [s["date"] for s in scenes],
-        "ndti_median": ndti_med,
+        **found,
+        "ndti_median": round(median(ndti), 3),
+        "ndti_spread": _spread(ndti),
         "ndci_median": ndci_med,
+        "ndci_spread": _spread(ndci),
         "chl_a_ug_per_l_est": _chl_from_ndci(ndci_med),
     }
 
@@ -1037,27 +1115,43 @@ def _chl_delta(ndci_now: float, ndci_before: float) -> float | None:
     return None if now is None or before is None else round(now - before, 1)
 
 
-def _change(scene: dict, baseline: dict | None) -> dict | None:
-    if baseline is None:
+def _spread(values: list[float]) -> float:
+    """Robust standard deviation (from the median absolute deviation): one odd image does not widen it."""
+    middle = median(values)
+    return round(1.4826 * median(abs(v - middle) for v in values), 3)
+
+
+def _versus(value: float, middle: float, spread: float) -> str:
+    """'higher' or 'lower' only for a step that is large against the normal scatter of the baseline."""
+    limit = max(INDEX_STEP, SPREAD_FACTOR * spread)
+    if value - middle > limit:
+        return "higher"
+    if value - middle < -limit:
+        return "lower"
+    return "similar"
+
+
+def _change(scene: dict, baseline: dict) -> dict | None:
+    if "ndti_median" not in baseline:
         return None
-    d_ndti = round(scene["ndti"]["median"] - baseline["ndti_median"], 3)
-    d_ndci = round(scene["ndci"]["median"] - baseline["ndci_median"], 3)
+    ndti, ndci = scene["ndti"]["median"], scene["ndci"]["median"]
     return {
-        "ndti_delta": d_ndti,
-        "ndci_delta": d_ndci,
-        "chl_a_ug_per_l_delta_est": _chl_delta(scene["ndci"]["median"], baseline["ndci_median"]),
-        "turbidity_vs_baseline": "higher" if d_ndti > 0.05 else "lower" if d_ndti < -0.05 else "similar",
-        "algae_vs_baseline": "higher" if d_ndci > 0.05 else "lower" if d_ndci < -0.05 else "similar",
+        "ndti_delta": round(ndti - baseline["ndti_median"], 3),
+        "ndci_delta": round(ndci - baseline["ndci_median"], 3),
+        "chl_a_ug_per_l_delta_est": _chl_delta(ndci, baseline["ndci_median"]),
+        "turbidity_vs_baseline": _versus(ndti, baseline["ndti_median"], baseline["ndti_spread"]),
+        "algae_vs_baseline": _versus(ndci, baseline["ndci_median"], baseline["ndci_spread"]),
     }
 
 
 INDICATORS_BASIS = (
     "Fixed rules on two optical indicators from one satellite image, turbidity (NDTI) and algae (NDCI). "
     "'strongly elevated' when the algae level or the turbidity level is high (median of the water pixels); "
-    "'elevated' when either level is moderate or either indicator is higher than the baseline; otherwise "
-    "'normal'. The 90th percentile (p90) is reported but does not change this summary: the top 10% of water "
-    "pixels is often shore, boats or noise rather than a bloom. This describes what the water looks like from space. It is not bathing advice: whether "
-    "bathing is safe depends mostly on bacteria, which satellites cannot see (see official_bathing_water)."
+    "'elevated' when either level is moderate; otherwise 'normal'. The 90th percentile (p90) and the change "
+    "against the baseline are reported but do not change this summary: the top 10% of water pixels is often "
+    "shore, boats or noise rather than a bloom, and a rise inside the low range is still clear water. This "
+    "describes what the water looks like from space. It is not bathing advice: whether bathing is safe "
+    "depends mostly on bacteria, which satellites cannot see (see official_bathing_water)."
 )
 
 
@@ -1078,20 +1172,20 @@ def _indicators(described: dict, change: dict | None) -> tuple[str, str]:
     ]
     if severe:
         return "strongly elevated", "; ".join(severe)
-    change = change or {}
     caution = [
         reason
         for reason, hit in [
             ("algae level moderate", algae["level"] == "moderate"),
             ("turbidity level moderate", turb["level"] == "moderate"),
-            ("algae higher than in the preceding months", change.get("algae_vs_baseline") == "higher"),
-            ("turbidity higher than in the preceding months", change.get("turbidity_vs_baseline") == "higher"),
         ]
         if hit
     ]
     if caution:
         return "elevated", "; ".join(caution)
-    return "normal", "algae and turbidity low and not above the preceding months"
+    risen = [k for k in ("algae", "turbidity") if (change or {}).get(f"{k}_vs_baseline") == "higher"]
+    if risen:
+        return "normal", f"algae and turbidity low, but {' and '.join(risen)} higher than the baseline"
+    return "normal", "algae and turbidity low"
 
 
 def _row(scene: dict, change: dict | None, period_end: Date) -> dict:
@@ -1117,32 +1211,45 @@ def _recovery(rows: list[dict]) -> dict:
     """
     first = rows[0]
     if first["turbidity_vs_baseline"] is None:
-        return {"status": "unknown", "note": "No clear image before the event to compare with."}
+        return {"status": "unknown", "note": "Too few clear images before the event to compare with."}
     if first["turbidity_vs_baseline"] != "higher":
         return {
             "status": "no_effect_seen",
             "note": f"Turbidity was not above the baseline on the first clear image after the event "
             f"({first['date']}, day {first['days_after_period']}).",
         }
-    for before, row in zip(rows, rows[1:], strict=False):
-        if row["turbidity_vs_baseline"] != "higher":
-            return {
-                "status": "recovered",
-                "last_elevated_date": before["date"],
-                "last_elevated_day": before["days_after_period"],
-                "back_to_baseline_date": row["date"],
-                "back_to_baseline_day": row["days_after_period"],
-                "note": f"Turbidity stayed above the baseline until at least {before['date']} "
-                f"(day {before['days_after_period']} after the event) and was back to it on the next clear image, "
-                f"{row['date']} (day {row['days_after_period']}). Clouds hide the days in between.",
-            }
-    last = rows[-1]
+    higher = [row["turbidity_vs_baseline"] == "higher" for row in rows]
+    for i in range(1, len(rows)):
+        # One image near the baseline can be chance, so the next clear image has to agree
+        if higher[i] or higher[i + 1 : i + 2] == [True]:
+            continue
+        before = next(rows[k] for k in range(i - 1, -1, -1) if higher[k])
+        row, confirmed = rows[i], i + 1 < len(rows)
+        later = [r["date"] for r, h in zip(rows[i:], higher[i:], strict=True) if h]
+        note = (
+            f"Turbidity was above the baseline until at least {before['date']} (day {before['days_after_period']} "
+            f"after the event) and back to it on {row['date']} (day {row['days_after_period']}), "
+            + ("confirmed by the next clear image." if confirmed else "but no later clear image confirms it yet.")
+            + " Clouds hide the days in between."
+        )
+        if later:
+            note += f" It was above the baseline again on {', '.join(later)}."
+        return {
+            "status": "recovered" if confirmed else "possibly_recovered",
+            "last_elevated_date": before["date"],
+            "last_elevated_day": before["days_after_period"],
+            "back_to_baseline_date": row["date"],
+            "back_to_baseline_day": row["days_after_period"],
+            "higher_again_dates": later,
+            "note": note,
+        }
+    last = next(row for row, h in zip(reversed(rows), reversed(higher), strict=True) if h)
     return {
         "status": "not_recovered",
         "last_elevated_date": last["date"],
         "last_elevated_day": last["days_after_period"],
-        "note": f"Turbidity was still above the baseline on the last clear image checked, {last['date']} "
-        f"(day {last['days_after_period']}). Use a larger after_days to look further.",
+        "note": f"Turbidity was still above the baseline on {last['date']} (day {last['days_after_period']}), and no "
+        "two clear images in a row were back to it. Use a larger after_days to look further.",
     }
 
 
@@ -1179,11 +1286,16 @@ def _findings(described: dict, change: dict | None) -> list[str]:
         notes.append("The water carries a lot of suspended sediment (muddy water).")
     if change and change["turbidity_vs_baseline"] == "higher":
         notes.append(
-            "Turbidity is higher than in the preceding months. This often follows heavy rain or floods, "
+            "Turbidity is higher than in the baseline images. This often follows heavy rain or floods, "
             "which also wash in runoff and sewer overflows."
         )
     if change and change["algae_vs_baseline"] == "higher" and not muddy:
-        notes.append("Chlorophyll is higher than in the preceding months: algae are growing.")
+        notes.append("The chlorophyll index is higher than in the baseline images: algae may be growing.")
+    if (described["water_share_of_usual"] or 1) < MIN_WATER_SHARE:
+        notes.append(
+            f"Only {described['water_share_of_usual']:.0%} of the usual water area is visible in this image: cloud "
+            "or shadow may hide the rest, or the water level is low."
+        )
     return notes
 
 
@@ -1197,22 +1309,19 @@ async def _snapshot_report(
     area: list[float],
     feature: dict,
     window_days: int,
-    baseline_days: int,
 ) -> str:
-    """A single day: the clear image nearest `day`, against the baseline before the search window."""
+    """A single day: the clear image nearest `day`, against the same weeks in earlier years."""
     today = Date.today()
     anchor = min(day, today)  # a future date looks at the latest data up to today
     win_start, win_end = anchor - timedelta(days=window_days), min(anchor + timedelta(days=window_days), today)
     future = _future_note(day, today)
-    base_end = win_start - timedelta(days=1)
-    base_start = base_end - timedelta(days=baseline_days)
 
     center_lat, center_lon = (area[1] + area[3]) / 2, (area[0] + area[2]) / 2
     try:
         async with httpx.AsyncClient(timeout=90) as client:
-            (current, checked), (history, _), official, field = await asyncio.gather(
-                _usable_scenes(client, feature, win_start, win_end, max_scenes=1, target=anchor),
-                _usable_scenes(client, feature, base_start, base_end, max_scenes=4, target=base_end),
+            (current, checked), history, official, field = await asyncio.gather(
+                _usable_scenes(client, feature, win_start, win_end, max_scenes=3, target=anchor),
+                _same_season_scenes(client, feature, anchor),
                 _official_bathing(client, center_lat, center_lon, day.year),
                 _field_measurements(client, center_lat, center_lon, day),
             )
@@ -1237,10 +1346,11 @@ async def _snapshot_report(
             }
         )
 
-    scene = current[0]
+    history = _full_view(history, history)
+    scene = _full_view(current, history)[0]
     described = _describe(scene)
     described["days_from_requested"] = (Date.fromisoformat(scene["date"]) - day).days
-    baseline = _baseline(history)
+    baseline = _baseline(history, f"same weeks in the {BASELINE_YEARS} years before")
     change = _change(scene, baseline)
     summary, reason = _indicators(described, change)
     findings = [*_findings(described, change), *_bathing_findings(official), *_field_findings(field)]
@@ -1252,7 +1362,7 @@ async def _snapshot_report(
             **({"date_note": future} if future else {}),
             "location": location,
             "observation": described,
-            "baseline": baseline or {"note": "No clear image found in the baseline period."},
+            "baseline": baseline,
             "change": change,
             "official_bathing_water": official,
             **({"field_measurements": field} if field else {}),
@@ -1288,17 +1398,29 @@ async def _period_report(
         async with httpx.AsyncClient(timeout=90) as client:
             (history, _), (after, checked), official, field = await asyncio.gather(
                 _usable_scenes(
-                    client, feature, base_end - timedelta(days=baseline_days), base_end, max_scenes=4, target=base_end
+                    client,
+                    feature,
+                    base_end - timedelta(days=baseline_days),
+                    base_end,
+                    max_scenes=6,
+                    target=base_end,
+                    max_checked=18,
                 ),
                 _usable_scenes(client, feature, end, after_end, max_scenes=12, max_checked=24),
                 _official_bathing(client, center_lat, center_lon, start.year),
                 _field_measurements(client, center_lat, center_lon, after_end),
             )
+            basis = f"the {baseline_days} days before the event"
+            if len(history) < MIN_BASELINE_SCENES:
+                history = [*await _same_season_scenes(client, feature, start), *reversed(history)]
+                basis += f", plus the same weeks in the {BASELINE_YEARS} years before (too few clear images)"
     except httpx.HTTPError as exc:
         return json.dumps({"error": f"Planetary Computer request failed: {exc}"})
 
     location = {"bbox": [round(v, 5) for v in area], "start_date": start.isoformat(), "end_date": end.isoformat()}
-    baseline = _baseline(history)
+    history = _full_view(history, history)
+    after = _full_view(after, history)
+    baseline = _baseline(history, basis)
     if not after:
         return json.dumps(
             {
@@ -1327,7 +1449,7 @@ async def _period_report(
             "mode": "period",
             "recovery": recovery,
             "location": location,
-            "baseline": baseline or {"note": "No clear image found in the baseline period."},
+            "baseline": baseline,
             "first_clear_after_period": first,
             "after_period": rows,
             "official_bathing_water": official,
@@ -1364,18 +1486,21 @@ async def get_water_quality(
     Lake Garda on 2024-08-10, was the water OK?", "was there an algal bloom where I fished?",
     "is the river muddy after the rain?") and for events ("did the flood make the river muddy?",
     "how long did it stay muddy?"). First get coordinates with a geocoding tool, then call this
-    with the coordinates of the water body (not of a town centre far from it).
+    with the coordinates of the water body itself (not of a town near it). ALL water inside the box is
+    measured: for a small lake use a radius_km that just fits it, so that a river or harbour next to it is
+    left out, and check that water_area_ha fits the size of the lake.
 
     One date convention for both uses: `start_date`, and optionally `end_date`.
       - Single day (no end_date, or end_date == start_date): the clear Sentinel-2 image (10 m)
-        nearest that day, compared with the `baseline_days` before the search window. Result has
+        nearest that day, compared with the same weeks in the 3 years before. Result has
         `observation`, `change` and `baseline`.
       - Period (end_date after start_date, e.g. the first and last day of a flood, storm or spill):
-        a baseline of clear images before `start_date`, against the clear images in the
+        a baseline of clear images before `start_date` (plus the same weeks in earlier years when there
+        are fewer than 3), against the clear images in the
         `after_days` after `end_date` (clouds usually hide the water during the event itself).
-        Result has `recovery` (last clear image still above the baseline, first one back to it,
-        judged on turbidity), `first_clear_after_period` and `after_period` (a compact row per
-        clear image). For effects further down a river, call it again with downstream coordinates.
+        Result has `recovery` (judged on turbidity; "recovered" needs two clear images in a row back at
+        the baseline, "possibly_recovered" is one image only), `first_clear_after_period` and
+        `after_period` (a compact row per clear image). For effects further down a river, call it again with downstream coordinates.
 
     Both results contain:
       - indicators (first key): 'normal', 'elevated' or 'strongly elevated', from fixed rules on
@@ -1386,8 +1511,9 @@ async def get_water_quality(
         swimming advice ("safe", "avoid", "take care"). For bathing safety point to
         official_bathing_water and local advisories. For a period it describes the first clear
         image after the period, not the whole period.
-      - baseline: the same indicators before the date, to tell an unusual event (bloom, flood
-        sediment) from the normal state of the water.
+      - baseline: the same indicators in at least 3 other images, to tell an unusual event (bloom, flood
+        sediment) from the normal state of the water. "higher" in `change` means more than their normal
+        spread; it does not change `indicators`. With fewer images there is no comparison and `change` is null.
       - official_bathing_water: the official classification (Excellent / Good / Sufficient /
         Poor) of up to 3 designated bathing sites within 5 km, from measured E. coli and
         enterococci: the Environment Agency in Great Britain (with its daily pollution-risk
@@ -1410,7 +1536,7 @@ async def get_water_quality(
         bbox: Optional 'west,south,east,north' instead of latitude/longitude. Each side must
             be under 0.2 degrees. Do not pass a geocoder's bounding box of a town or village:
             it is often too small and mostly land. Use its latitude/longitude with radius_km.
-        baseline_days: Length of the earlier period used as the baseline (default 90).
+        baseline_days: Period only: days before start_date used as the baseline (default 90).
         window_days: Single day only: search this many days before and after the day for a clear
             image (default 10).
         after_days: Period only: days after end_date to look for clear images (default 90, up to
@@ -1431,7 +1557,7 @@ async def get_water_quality(
         return json.dumps({"error": str(exc)})
 
     if end == start:
-        return await _snapshot_report(start, area, feature, window_days, baseline_days)
+        return await _snapshot_report(start, area, feature, window_days)
     return await _period_report(start, end, area, feature, baseline_days, after_days)
 
 
