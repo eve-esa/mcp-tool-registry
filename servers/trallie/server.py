@@ -1,6 +1,6 @@
 
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 from trallie.data_extraction.data_extractor import DataExtractor
 from trallie.schema_generation.schema_generator import SchemaGenerator
 
@@ -9,7 +9,7 @@ load_dotenv()
 DEFAULT_PROVIDER = "groq"
 DEFAULT_MODEL = "openai/gpt-oss-20b"
 
-mcp = FastMCP("Trallie MCP", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("Trallie MCP")
 
 
 def get_fallback(value, default):
@@ -31,6 +31,11 @@ def extract_data(
     This function extracts structured data from unstructured text records based on a schema.
     The schema can either be provided or automatically discovered using the model.
 
+    If `return_schema` is True, returns an object with "schema" (the list of
+    extracted field names) and "extracted_data" (the extracted values for each
+    record). If it is False, returns only the list of extracted values per
+    input record.
+
     Args:
         description (str):
             A natural language description of what information to extract.
@@ -51,16 +56,6 @@ def extract_data(
             Whether to return the schema alongside the extracted data.
             If True, returns a dictionary with both the schema and extracted results.
             If False, returns only the extracted data list.
-
-    Returns:
-        Union[Dict[str, Any], List[Dict[str, Any]]]:
-            If `return_schema` is True:
-                {
-                    "schema": List[str],        # The list of extracted field names
-                    "extracted_data": List[Dict[str, Any]]  # The extracted values for each record
-                }
-            Else:
-                List[Dict[str, Any]]  # Only the extracted values per input record
     """
 
 
@@ -103,4 +98,13 @@ if __name__ == "__main__":
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+        # stateless_http covers clients on MCP 2025-11-25 and earlier; later
+        # versions are always stateless.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=args.port,
+            path="/mcp",
+            stateless_http=True,
+        )
