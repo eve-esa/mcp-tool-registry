@@ -35,8 +35,8 @@ import time
 from pathlib import Path
 
 import httpx
-from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
+from fastmcp import Client
+from fastmcp.client.transports import StreamableHttpTransport
 
 SERVER_DIR = Path(__file__).resolve().parent
 SERVER_PY = SERVER_DIR / "server.py"
@@ -118,12 +118,12 @@ def _stop_server(proc: subprocess.Popen) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_list_tools(session: ClientSession) -> list[str]:
+async def test_list_tools(client: Client) -> list[str]:
     """List available tools and return their names."""
     _section("LIST TOOLS")
-    tools_result = await session.list_tools()
+    tools = await client.list_tools()
     names = []
-    for t in tools_result.tools:
+    for t in tools:
         print(f"  - {t.name}: {t.description[:80]}")
         names.append(t.name)
     print(f"\n  Total: {len(names)} tools")
@@ -133,7 +133,7 @@ async def test_list_tools(session: ClientSession) -> list[str]:
 
 
 async def test_retrieve(
-    session: ClientSession,
+    client: Client,
     query: str,
     k: int,
     score_threshold: float,
@@ -156,7 +156,7 @@ async def test_retrieve(
     print(args)
 
     t0 = time.time()
-    result = await session.call_tool("retrieve", args)
+    result = await client.call_tool("retrieve", args)
     elapsed = time.time() - t0
 
     parsed = _print_result(result)
@@ -197,13 +197,9 @@ async def run_tests(port: int, query: str, k: int, score_threshold: float,
     """Connect to the local server and run all tests."""
     mcp_url = f"http://localhost:{port}/mcp"
 
-    async with httpx.AsyncClient(headers=headers, timeout=httpx.Timeout(TOOL_TIMEOUT)) as http:
-        async with streamable_http_client(mcp_url, http_client=http) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-
-                await test_list_tools(session)
-                await test_retrieve(session, query, k, score_threshold, collections, private_collections)
+    async with Client(StreamableHttpTransport(mcp_url, headers=headers), timeout=TOOL_TIMEOUT) as client:
+        await test_list_tools(client)
+        await test_retrieve(client, query, k, score_threshold, collections, private_collections)
 
     return True
 
