@@ -20,7 +20,8 @@ from typing import Any
 
 import httpx
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
+from fastmcp.server.dependencies import get_http_headers
 
 load_dotenv()
 
@@ -36,19 +37,12 @@ SERPAPI_URL = "https://serpapi.com/search"
 SERP_HTTP_TIMEOUT = 60.0
 
 
-mcp = FastMCP("SerpAPI", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("SerpAPI")
 
 
 def _get_request_headers() -> dict[str, str]:
     """Return HTTP headers from the current MCP request, or {} on stdio."""
-    try:
-        ctx = mcp.get_context()
-        request = ctx.request_context.request
-        if request is not None and hasattr(request, "headers"):
-            return dict(request.headers)
-    except Exception:
-        pass
-    return {}
+    return get_http_headers(include_all=True)
 
 
 def _resolve_serpapi_key() -> str:
@@ -65,12 +59,11 @@ async def search_google(
 ) -> str:
     """Search Google via SerpAPI and return organic results.
 
+    Returns a JSON string containing a list of results with title, url, and snippet.
+
     Args:
         query: The search query string.
         num: Maximum number of results to return (default 10).
-
-    Returns:
-        JSON string containing a list of results with title, url, and snippet.
     """
     if not api_key:
         api_key = _resolve_serpapi_key()
@@ -130,4 +123,11 @@ if __name__ == "__main__":
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=8000,
+            path="/mcp",
+            stateless_http=True,
+        )
