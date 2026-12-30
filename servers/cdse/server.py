@@ -55,11 +55,6 @@ def _to_content(result: dict) -> list[ImageContent | TextContent]:
     ``size_bytes``, the same keys as an EFFIS image record. The artifact
     middleware writes the sandbox path into ``path`` and drops the stub.
     """
-    image_block = ImageContent(
-        type="image",
-        data=result["image_b64"],
-        mimeType=result["media_type"],
-    )
     meta = {
         "collection": result["collection"],
         "width_px": result["width"],
@@ -67,6 +62,15 @@ def _to_content(result: dict) -> list[ImageContent | TextContent]:
         "path": result["path"],
         "size_bytes": result["size_bytes"],
     }
+    if result.get("image_b64") is None:
+        # Data file (GeoTIFF): nothing to show inline, the caller opens `path`.
+        meta["mime_type"] = result["media_type"]
+        return [TextContent(type="text", text=json.dumps(meta, indent=2))]
+    image_block = ImageContent(
+        type="image",
+        data=result["image_b64"],
+        mimeType=result["media_type"],
+    )
     text_block = TextContent(
         type="text",
         text=json.dumps(meta, indent=2),
@@ -162,6 +166,10 @@ def tool_sentinel1_grd(
         "Collection : choose form L2A or L1c, defaults to L2A"
         "Preset: 'true_color' (R=B04, G=B03, B=B02). 'ndvi' (NIR=B08, R=B04) "
         "Use custom_bands for any combination of B01–B12, B8A. "
+        "output_format: 'jpeg' (default, a picture to look at) or 'geotiff' "
+        "(a data file with raw reflectance, FLOAT32, one band per custom_bands "
+        "entry in the order given; use it when another tool computes on the values). "
+        "With include_scl=true (L2A) the last band is the cloud/shadow class layer. "
         "Note: no atmospheric correction — use L2A for surface reflectance."
     ),
 )
@@ -191,6 +199,21 @@ def tool_sentinel2(
     ] = False,
     width: Annotated[int, "Output image width in pixels"] = 512,
     height: Annotated[int, "Output image height in pixels"] = 512,
+    output_format: Annotated[
+        str,
+        "jpeg (picture, default) | geotiff (raw reflectance data file; needs custom_bands)",
+    ] = "jpeg",
+    include_scl: Annotated[
+        bool,
+        "geotiff + L2A only: append the Scene Classification Layer as the LAST band "
+        "(0-11: 3 shadow, 8/9 cloud, 10 cirrus, 11 snow) so clouds can be masked.",
+    ] = False,
+    resolution_m: Annotated[
+        float | None,
+        "Metres per pixel, e.g. 20. If set, width and height are computed from the bbox "
+        "(and coarsened if that would exceed 2500 px per side); width/height are ignored. "
+        "Prefer this over choosing width/height yourself.",
+    ] = None,
 ) -> list[ImageContent | TextContent]:
     result = fectch_sentinel2(
         bbox=bbox,
@@ -205,6 +228,9 @@ def tool_sentinel2(
         harmonize_values=harmonize_values,
         width=width,
         height=height,
+        output_format=output_format,
+        include_scl=include_scl,
+        resolution_m=resolution_m,
     )
     return _to_content(result)
 
