@@ -16,7 +16,7 @@ Usage:
     python server.py --transport http --port 8000  # HTTP transport
 
 Requirements:
-    pip install "mcp[cli]>=1.2.0" httpx python-dotenv
+    pip install fastmcp httpx python-dotenv
 
 Environment (``eve_retrieval/.env`` — loaded automatically):
     EVE_API_KEY          — EVE API key, starts with eve_
@@ -36,7 +36,8 @@ from typing import Any
 
 import httpx
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
+from fastmcp.server.dependencies import get_http_headers
 
 _SERVER_DIR = Path(__file__).resolve().parent
 _ENV_PATH = _SERVER_DIR / ".env"
@@ -51,7 +52,7 @@ log.info("EVE_API_BASE_URL=%s", EVE_API_BASE_URL)
 
 _HTTP_TIMEOUT = 120.0
 
-mcp = FastMCP("EVE Retrieval Server", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("EVE Retrieval Server")
 
 # ---------------------------------------------------------------------------
 # Per-request credential resolution (header -> env fallback)
@@ -60,14 +61,7 @@ mcp = FastMCP("EVE Retrieval Server", host="0.0.0.0", port=8000, stateless_http=
 
 def _get_request_headers() -> dict[str, str]:
     """Return HTTP headers from the current MCP request, or {} on stdio."""
-    try:
-        ctx = mcp.get_context()
-        request = ctx.request_context.request
-        if request is not None and hasattr(request, "headers"):
-            return dict(request.headers)
-    except Exception:
-        pass
-    return {}
+    return get_http_headers(include_all=True)
 
 
 def _resolve_eve_token() -> str | None:
@@ -180,9 +174,16 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8000, help="Port for HTTP transport")
     args = parser.parse_args()
 
-    mcp.settings.port = args.port
-
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+        # stateless_http covers clients on MCP 2025-11-25 and earlier; later
+        # versions are always stateless.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=args.port,
+            path="/mcp",
+            stateless_http=True,
+        )
