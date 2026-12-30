@@ -18,7 +18,7 @@ Usage:
     python server.py --transport http --port 8000  # HTTP transport
 
 Requirements:
-    pip install "mcp[cli]==1.27.0" httpx python-dotenv
+    pip install fastmcp httpx python-dotenv
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from typing import Any, Literal
 
 import httpx
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 from regions import (
     REGION_LOOKUP,
     SEA_BOXES,
@@ -77,7 +77,7 @@ ACTIVE_WINDOW_DAYS = 7  # updated this recently = ongoing (droughts often lack t
 _SERVER_DIR = Path(__file__).resolve().parent
 load_dotenv(_SERVER_DIR / ".env", override=False)
 
-mcp = FastMCP("Disasters", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("Disasters")
 
 
 async def _http_get(
@@ -838,61 +838,60 @@ async def search_gdacs_events(
     largest events, ongoing count and most_recent come from the events
     read.
 
-    Args:
-    eventlist: "EQ" earthquake, "FL" flood, "TC" tropical cyclone, "VO"
-        volcano, "WF" wildfire, "DR" drought, or a list. Unset: all.
-        Tsunamis ("TS") cannot be searched.
-    alertlevel: "Green", "Orange", "Red", or a list. Levels measure expected
-        humanitarian impact, not size: a strong earthquake far from people
-        can be Green. Unset: all three. Narrow it for "serious" or "worst".
-    country: Where to search, in English. One country, a list of countries
-        (counted together, each event once), a continent or region (Africa;
-        North, West, East, Central, Southern Africa; Europe; Asia; Middle
-        East; South, Southeast, East, Central Asia; North, Central, South,
-        Latin America; Caribbean; Americas; Oceania) or a sea or ocean (Bay
-        of Bengal, Arabian Sea, South China Sea, Philippine Sea, Coral Sea,
-        Gulf of Mexico, Mediterranean, Indian Ocean, North Indian Ocean,
-        Pacific, Atlantic, each with North and South, Western Pacific,
-        Arctic). Unset: worldwide.
-        A name GDACS has never recorded returns an error saying so.
-    bbox: A state, province or island, as "west,south,east,north" in
-        degrees (geocode_place's bbox). Combine with the country it lies in.
-    near: For "near [place]": "lat,lon" (geocode_place's top_result lat and
-        lon). Keeps events within radius_km (default 100) of that point.
-    name: A named event: a cyclone ("Melissa") or volcano ("Etna"), matched
-        as whole words. Without eventlist, searches cyclones and volcanoes;
-        with no dates, the last 5 years.
-    since_days: The last N days, counted from today. Not with from_date
-        or to_date. Without any dates: about the last 12 months
-        (date_range says which period was searched).
-    from_date: Start date, YYYY-MM-DD.
-    to_date: End date, YYYY-MM-DD; needs from_date.
-    active_only: Droughts, floods, cyclones and wildfires still ongoing,
-        plus earthquakes and eruptions from the last 7 days (single moments,
-        so recent, not ongoing). With dates, only those that overlap the
-        period. If none match, the response says so and gives the most
-        recent match instead.
-    min_severity: Minimum size in the hazard's unit: magnitude (EQ), wind
-        km/h (TC) or burnt hectares (WF). Set eventlist to that hazard.
-    max_results: How many key events to list, 1-100 (default 20). The
-        summary covers every match, within the limits above.
-    format: "compact" (default) or "geojson" (full features, for maps).
+    Returns JSON. note (when present): instructions for you. tell_user (when
+    present): caveats to include in the answer. total: matching events
+    (a minimum when total_is_lower_bound is true).
+    summary, computed from every match within the limits above: by_type, by_alert_level,
+    countries (most first, up to 50), ongoing (how many droughts,
+    floods, cyclones and wildfires are still going), date_span, largest (per hazard: the biggest by magnitude, wind,
+    burnt area or drought area) and wildfire_burnt_area_ha.
+    most_recent: the event with the latest to_date. events: the key
+    events, highest alert level first, then most recent, each with name,
+    alert_level, countries, from_date, is_current, then to_date for an
+    event that has ended or last_updated for one still going (GDACS's
+    latest update, not an end date), severity, lat, lon, report_url.
+    truncated: true when events does not list every match. On failure
+    or no match, "error" says why.
 
-    Returns:
-        JSON. note (when present): instructions for you. tell_user (when
-        present): caveats to include in the answer. total: matching events
-        (a minimum when total_is_lower_bound is true).
-        summary, computed from every match within the limits above: by_type, by_alert_level,
-        countries (most first, up to 50), ongoing (how many droughts,
-        floods, cyclones and wildfires are still going), date_span, largest (per hazard: the biggest by magnitude, wind,
-        burnt area or drought area) and wildfire_burnt_area_ha.
-        most_recent: the event with the latest to_date. events: the key
-        events, highest alert level first, then most recent, each with name,
-        alert_level, countries, from_date, is_current, then to_date for an
-        event that has ended or last_updated for one still going (GDACS's
-        latest update, not an end date), severity, lat, lon, report_url.
-        truncated: true when events does not list every match. On failure
-        or no match, "error" says why.
+    Args:
+        eventlist: "EQ" earthquake, "FL" flood, "TC" tropical cyclone, "VO"
+            volcano, "WF" wildfire, "DR" drought, or a list. Unset: all.
+            Tsunamis ("TS") cannot be searched.
+        alertlevel: "Green", "Orange", "Red", or a list. Levels measure expected
+            humanitarian impact, not size: a strong earthquake far from people
+            can be Green. Unset: all three. Narrow it for "serious" or "worst".
+        country: Where to search, in English. One country, a list of countries
+            (counted together, each event once), a continent or region (Africa;
+            North, West, East, Central, Southern Africa; Europe; Asia; Middle
+            East; South, Southeast, East, Central Asia; North, Central, South,
+            Latin America; Caribbean; Americas; Oceania) or a sea or ocean (Bay
+            of Bengal, Arabian Sea, South China Sea, Philippine Sea, Coral Sea,
+            Gulf of Mexico, Mediterranean, Indian Ocean, North Indian Ocean,
+            Pacific, Atlantic, each with North and South, Western Pacific,
+            Arctic). Unset: worldwide.
+            A name GDACS has never recorded returns an error saying so.
+        bbox: A state, province or island, as "west,south,east,north" in
+            degrees (geocode_place's bbox). Combine with the country it lies in.
+        near: For "near [place]": "lat,lon" (geocode_place's top_result lat and
+            lon). Keeps events within radius_km (default 100) of that point.
+        name: A named event: a cyclone ("Melissa") or volcano ("Etna"), matched
+            as whole words. Without eventlist, searches cyclones and volcanoes;
+            with no dates, the last 5 years.
+        since_days: The last N days, counted from today. Not with from_date
+            or to_date. Without any dates: about the last 12 months
+            (date_range says which period was searched).
+        from_date: Start date, YYYY-MM-DD.
+        to_date: End date, YYYY-MM-DD; needs from_date.
+        active_only: Droughts, floods, cyclones and wildfires still ongoing,
+            plus earthquakes and eruptions from the last 7 days (single moments,
+            so recent, not ongoing). With dates, only those that overlap the
+            period. If none match, the response says so and gives the most
+            recent match instead.
+        min_severity: Minimum size in the hazard's unit: magnitude (EQ), wind
+            km/h (TC) or burnt hectares (WF). Set eventlist to that hazard.
+        max_results: How many key events to list, 1-100 (default 20). The
+            summary covers every match, within the limits above.
+        format: "compact" (default) or "geojson" (full features, for maps).
     """
 
     today = datetime.now(UTC).date()
@@ -1187,9 +1186,16 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
 
-    mcp.settings.port = args.port
-
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+        # stateless_http covers clients on MCP 2025-11-25 and earlier; later
+        # versions are always stateless.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=args.port,
+            path="/mcp",
+            stateless_http=True,
+        )
