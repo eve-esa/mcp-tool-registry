@@ -486,12 +486,11 @@ async def get_letter_locations(letter: str) -> str:
     Each place comes from NASA's "Your Name in Landsat" collection: a real
     location whose shape, seen from a satellite, resembles the character.
 
+    Returns JSON with one entry per variant: variant_id, place, lat, lon, and
+    the URL of the NASA Landsat image.
+
     Args:
         letter: A single character, a-z or 0-9 (case-insensitive).
-
-    Returns:
-        JSON with one entry per variant: variant_id, place, lat, lon, and
-        the URL of the NASA Landsat image.
     """
     char = letter.strip().lower()
     ids = _variants(char) if len(char) == 1 else []
@@ -532,6 +531,13 @@ async def spell_name(
     on disk and named in the result. Call this once: source="both" (default)
     makes the Landsat and the Sentinel-2 image of the same places in a single call.
 
+    Returns JSON with images ({source: name, path, mime_type, bytes}) and, per letter, the variant_id,
+    place, lat, lon, and for Sentinel-2 the scene id, acquisition datetime,
+    cloud cover, bbox (west,south,east,north), fallback_search, structure
+    (edge strength), and skipped (variants tried and rejected). A letter
+    with no usable scene gets an error and a black tile; the other letters
+    are still drawn.
+
     Args:
         text:        Word or name to spell, at most 40 characters. Letters a-z,
                      digits 0-9, and spaces.
@@ -557,14 +563,6 @@ async def spell_name(
                      Letters in letter_overrides.json use their own hand-tuned
                      zoom, centre and rotation.
         seed:        Optional random seed to make the letter choice repeatable.
-
-    Returns:
-        JSON with images ({source: name, path, mime_type, bytes}) and, per letter, the variant_id,
-        place, lat, lon, and for Sentinel-2 the scene id, acquisition datetime,
-        cloud cover, bbox (west,south,east,north), fallback_search, structure
-        (edge strength), and skipped (variants tried and rejected). A letter
-        with no usable scene gets an error and a black tile; the other letters
-        are still drawn.
     """
     chars = [c for c in text.lower().strip()]
     if len(chars) > MAX_TEXT_CHARS:
@@ -729,6 +727,9 @@ async def spell_name_timeseries(
     cloudy Sentinel-2 scene per letter. Each frame is one period, so the GIF
     shows seasons, floods, snow, or river changes at the same places.
 
+    Returns JSON with gif (name, path, mime_type, bytes), the places used, and per frame the period and
+    each letter's scene date (or null if no clear scene was found).
+
     Args:
         text:        Word or name to spell, at most 40 characters. Letters a-z,
                      digits 0-9, and spaces.
@@ -744,10 +745,6 @@ async def spell_name_timeseries(
         meters_per_pixel: Zoom, as in spell_name (default 40).
         frame_seconds: Display time of each frame in the GIF.
         seed:        Optional random seed to make the letter choice repeatable.
-
-    Returns:
-        JSON with gif (name, path, mime_type, bytes), the places used, and per frame the period and
-        each letter's scene date (or null if no clear scene was found).
     """
     try:
         start, end = date.fromisoformat(start_date), date.fromisoformat(end_date)
