@@ -6,8 +6,8 @@ import sys
 from typing import Any
 
 import httpx
+from fastmcp import FastMCP
 from geopy.geocoders import Nominatim
-from mcp.server.fastmcp import FastMCP
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,7 +20,7 @@ NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 NOMINATIM_USER_AGENT = "GeocodeMCPServer"
 TIMEOUT = 60
 
-mcp = FastMCP("Geocode", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("Geocode")
 geolocator = Nominatim(user_agent=NOMINATIM_USER_AGENT, timeout=TIMEOUT)
 
 async def _http_get(
@@ -49,15 +49,14 @@ async def geocode_place(
 
     Uses the OpenStreetMap Nominatim API (free, no API key required).
 
+    Returns JSON with the top result's bbox string (ready to pass to other tools)
+    and all candidate matches.
+
     Args:
         place_name: Name of the place to geocode (e.g. "Greece",
                     "Athens", "Evia island", "Peloponnese").
         buffer_km:  Optional buffer in km to expand the bbox (default 0).
         limit:      Maximum number of candidate results to return (default 5).
-
-    Returns:
-        JSON with the top result's bbox string (ready to pass to other tools)
-        and all candidate matches.
     """
     logger.info("Geocoding place: %s", place_name)
 
@@ -135,13 +134,12 @@ async def reverse_geocode_place(
 
     Uses the OpenStreetMap Nominatim API via geopy.
 
+    Returns JSON with the place name and address details.
+
     Args:
         latitude:  Latitude coordinate.
         longitude: Longitude coordinate.
         zoom:      Detail level from 0 (country) to 18 (building).
-
-    Returns:
-        JSON with the place name and address details.
     """
     logger.info("Reverse geocoding: %s, %s", latitude, longitude)
 
@@ -177,9 +175,17 @@ if __name__ == "__main__":
         default="streamable-http",
         help="Transport type (default: streamable-http)",
     )
+    parser.add_argument("--port", type=int, default=8000, help="Port for HTTP transport")
     args = parser.parse_args()
 
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # port=8000 is the AgentCore contract. --port still overrides it.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=args.port,
+            path="/mcp",
+            stateless_http=True,
+        )
