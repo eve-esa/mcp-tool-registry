@@ -3,39 +3,14 @@
 import asyncio
 import os
 
-import httpx
 from dotenv import load_dotenv
-from mcp import ClientSession
-from mcp.client.streamable_http import streamable_http_client
+from fastmcp import Client
+from fastmcp.client.transports import StreamableHttpTransport
 
 load_dotenv()
 
 BASE_URL = os.getenv("EODASHBOARD_BASE_URL", "http://localhost:8000/mcp")
 TIMEOUT = 60.0
-
-
-class MCPSession:
-    """Bundle MCP HTTP stream contexts into one async context manager."""
-
-    def __init__(self, base_url: str):
-        self.base_url = base_url
-
-    async def __aenter__(self):
-        self.http = httpx.AsyncClient(timeout=httpx.Timeout(TIMEOUT))
-        self.stream_ctx = streamable_http_client(self.base_url, http_client=self.http)
-
-        self.read, self.write, _ = await self.stream_ctx.__aenter__()
-
-        self.session = ClientSession(self.read, self.write)
-        await self.session.__aenter__()
-        await self.session.initialize()
-
-        return self.session
-
-    async def __aexit__(self, exc_type, exc, tb):
-        await self.session.__aexit__(exc_type, exc, tb)
-        await self.stream_ctx.__aexit__(exc_type, exc, tb)
-        await self.http.__aexit__(exc_type, exc, tb)
 
 
 def _print_block(title: str, content: str, max_chars: int = 1000) -> None:
@@ -49,9 +24,9 @@ def _print_block(title: str, content: str, max_chars: int = 1000) -> None:
 async def main():
     print(f"Connecting to {BASE_URL}")
 
-    async with MCPSession(BASE_URL) as session:
-        tools_result = await session.list_tools()
-        tool_names = [t.name for t in tools_result.tools]
+    async with Client(StreamableHttpTransport(BASE_URL), timeout=TIMEOUT) as client:
+        tools = await client.list_tools()
+        tool_names = [t.name for t in tools]
         print("Tools:", tool_names)
 
         expected_tools = {
@@ -69,13 +44,13 @@ async def main():
             print(f"Missing expected tools: {missing}")
             return
 
-        res_themes = await session.call_tool("list_themes", {})
+        res_themes = await client.call_tool("list_themes", {})
         _print_block("list_themes", res_themes.content[0].text)
 
-        res_narr = await session.call_tool("search_narratives", {"keyword": "oceans"})
+        res_narr = await client.call_tool("search_narratives", {"keyword": "oceans"})
         _print_block("search_narratives(keyword='oceans')", res_narr.content[0].text)
 
-        res_coll = await session.call_tool(
+        res_coll = await client.call_tool(
             "search_collections", {"keyword": "co2", "theme": "atmosphere"}
         )
         _print_block(

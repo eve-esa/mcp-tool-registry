@@ -18,12 +18,13 @@ Usage:
     python server.py --transport http --port 8000  # HTTP transport
 
 Requirements:
-    pip install "mcp[cli]>=1.2.0" requests pystac pyarrow python-dotenv
+    pip install fastmcp requests pystac pyarrow python-dotenv
 """
 
 from __future__ import annotations
 
 import io
+import threading
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -31,12 +32,12 @@ import pyarrow.parquet as pq
 import pystac
 import requests
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 
 _SERVER_DIR = Path(__file__).resolve().parent
 load_dotenv(_SERVER_DIR / ".env", override=False)
 
-mcp = FastMCP("EO Dashboard Server", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("EO Dashboard Server")
 
 NARRATIVES_URL = (
     "https://esa-eodashboards.github.io/eodashboard-narratives/narratives.json"
@@ -54,59 +55,69 @@ class EODashboardCache:
         self.narrative_to_indicators = None
         self.code_to_collection = None
         self.root_catalog = None
+        # Tools run in worker threads and share this cache.
+        self._lock = threading.Lock()
 
     def load_narratives(self):
-        if self.narratives_index is not None:
-            return
+        with self._lock:
+            if self.narratives_index is not None:
+                return
 
-        response = requests.get(NARRATIVES_URL, timeout=30)
-        response.raise_for_status()
-        self.narratives_index = response.json()
+            response = requests.get(NARRATIVES_URL, timeout=30)
+            response.raise_for_status()
+            narratives_index = response.json()
 
-        self.narrative_to_indicators = {}
-        for narrative in self.narratives_index:
-            try:
-                self._fetch_narrative(narrative["file"])
-                key = narrative.get("title", "Untitled").lower().strip()
-                self.narrative_to_indicators[key] = {
-                    "theme": narrative.get("theme", "unknown"),
-                    "tags": narrative.get("tags", ""),
-                    "url": narrative["file"],
-                    "date": narrative.get("date", ""),
-                    "official": narrative.get("official", False),
-                    "indicators": narrative.get("collections", []),
-                }
-            except Exception:
-                continue
+            narrative_to_indicators = {}
+            for narrative in narratives_index:
+                try:
+                    self._fetch_narrative(narrative["file"])
+                    key = narrative.get("title", "Untitled").lower().strip()
+                    narrative_to_indicators[key] = {
+                        "theme": narrative.get("theme", "unknown"),
+                        "tags": narrative.get("tags", ""),
+                        "url": narrative["file"],
+                        "date": narrative.get("date", ""),
+                        "official": narrative.get("official", False),
+                        "indicators": narrative.get("collections", []),
+                    }
+                except Exception:
+                    continue
+
+            self.narrative_to_indicators = narrative_to_indicators
+            self.narratives_index = narratives_index
 
     def load_catalog(self):
-        if self.root_catalog is not None:
-            return
+        with self._lock:
+            if self.root_catalog is not None:
+                return
 
-        self.root_catalog = pystac.Catalog.from_file(STAC_CATALOG_URL)
-        self.code_to_collection = {}
+            root_catalog = pystac.Catalog.from_file(STAC_CATALOG_URL)
+            code_to_collection = {}
 
-        for link in self.root_catalog.links:
-            if link.rel != "child":
-                continue
+            for link in root_catalog.links:
+                if link.rel != "child":
+                    continue
 
-            code = link.extra_fields.get("code")
-            if not code:
-                continue
+                code = link.extra_fields.get("code")
+                if not code:
+                    continue
 
-            full_url = requests.compat.urljoin(STAC_CATALOG_URL, link.href)
-            self.code_to_collection[code] = {
-                "code": code,
-                "title": link.extra_fields.get("title", code),
-                "themes": link.extra_fields.get("themes", []),
-                "tags": link.extra_fields.get("tags", []),
-                "href": link.href,
-                "full_url": full_url,
-                "self_href": full_url,
-                "satellite": link.extra_fields.get("satellite"),
-                "sensor": link.extra_fields.get("sensor"),
-                "description": link.extra_fields.get("description", ""),
-            }
+                full_url = requests.compat.urljoin(STAC_CATALOG_URL, link.href)
+                code_to_collection[code] = {
+                    "code": code,
+                    "title": link.extra_fields.get("title", code),
+                    "themes": link.extra_fields.get("themes", []),
+                    "tags": link.extra_fields.get("tags", []),
+                    "href": link.href,
+                    "full_url": full_url,
+                    "self_href": full_url,
+                    "satellite": link.extra_fields.get("satellite"),
+                    "sensor": link.extra_fields.get("sensor"),
+                    "description": link.extra_fields.get("description", ""),
+                }
+
+            self.code_to_collection = code_to_collection
+            self.root_catalog = root_catalog
 
     @staticmethod
     def _fetch_narrative(url: str) -> str:
@@ -420,5 +431,13 @@ if __name__ == "__main__":
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.settings.port = args.port
-        mcp.run(transport="streamable-http")
+        # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+        # stateless_http covers clients on MCP 2025-11-25 and earlier; later
+        # versions are always stateless.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=args.port,
+            path="/mcp",
+            stateless_http=True,
+        )
