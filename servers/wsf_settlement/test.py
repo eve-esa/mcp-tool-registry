@@ -37,6 +37,8 @@ TOOL_TIMEOUT = 120
 STUTTGART = {"latitude": 48.7784, "longitude": 9.1800}
 # Black Forest near Baiersbronn: mostly trees.
 BLACK_FOREST = {"latitude": 48.5000, "longitude": 8.2500}
+# Dubai Marina: mostly built before 2016, steady new building since.
+DUBAI_MARINA = {"latitude": 25.0805, "longitude": 55.1403}
 # Mid-Atlantic: no WorldCover tile.
 OCEAN = {"latitude": 40.0, "longitude": -40.0}
 
@@ -72,7 +74,10 @@ async def run_tests(session: ClientSession) -> None:
     _section("LIST TOOLS")
     names = {t.name for t in (await session.list_tools()).tools}
     print(f"  {sorted(names)}")
-    _check({"get_settlement_share", "get_settlement_growth", "assess_land_take"} <= names, "all tools registered")
+    _check(
+        {"get_settlement_share", "get_settlement_growth", "get_settlement_tracker", "assess_land_take"} <= names,
+        "all tools registered",
+    )
 
     _section("Stuttgart centre, 1 km")
     urban = await _call(session, "get_settlement_share", {**STUTTGART, "radius_m": 1000})
@@ -96,6 +101,31 @@ async def run_tests(session: ClientSession) -> None:
     _check(abs(sum(pattern.values()) - 100) < 0.5, "growth pattern shares sum to 100%")
     _check("disclaimer" in lt.get("policy_context", {}), "policy context includes disclaimer")
 
+    _section("TRACKER: Dubai Marina, 2 km")
+    tr = await _call(session, "get_settlement_tracker", {**DUBAI_MARINA, "radius_m": 2000})
+    steps = tr.get("new_settlement_by_half_year", [])
+    _check(len(steps) == 19, "19 half-years reported (2017-01 to 2026-01)")
+    _check(
+        bool(steps) and steps[0]["first_detected"] == "2017-01-01" and steps[-1]["first_detected"] == "2026-01-01",
+        "first and last half-year dates are right",
+    )
+    _check(abs(tr.get("total_area_ha", 0) - 1256.6) < 2, "circle area is pi * r^2 (1256.6 ha)")
+    _check(250 <= tr.get("settlement_already_present_at_start_ha", 0) <= 340, "most of the marina was already built in 2016")
+    _check(30 <= tr.get("new_settlement_total_ha_2017_2026", 0) <= 70, "new settlement is a small share (about 49 ha)")
+    _check(
+        abs(sum(s["new_ha"] for s in steps) - tr.get("new_settlement_total_ha_2017_2026", -99)) < 1.0,
+        "half-years add up to the total",
+    )
+    _check(
+        "already settled" in tr.get("summary", "") and "NOT new construction" in tr.get("summary", ""),
+        "summary states the existing settlement before the new settlement",
+    )
+    _check("10 m" in tr.get("note", "") or tr.get("resolution_m") == 10, "10 m resolution is stated")
+
+    _section("TRACKER: Black Forest, 1 km")
+    tf = await _call(session, "get_settlement_tracker", {**BLACK_FOREST, "radius_m": 1000})
+    _check(tf.get("settlement_now_percent", 100) < 10, "Black Forest has little settlement in the Tracker too")
+
     _section("ERRORS")
     r = await _call(session, "get_settlement_share", {**OCEAN, "radius_m": 500})
     _check("error" in r, "open ocean gives a clear error")
@@ -103,6 +133,8 @@ async def run_tests(session: ClientSession) -> None:
     _check("error" in r and "radius_m" in r["error"], "oversized radius is rejected")
     r = await _call(session, "get_settlement_share", {"latitude": 95, "longitude": 0})
     _check("error" in r and "latitude" in r["error"], "invalid latitude is rejected")
+    r = await _call(session, "get_settlement_tracker", {**STUTTGART, "radius_m": 50000})
+    _check("error" in r and "radius_m" in r["error"], "tracker rejects an oversized radius")
 
 
 async def main_async(port: int) -> None:

@@ -15,6 +15,7 @@ GeoTIFF tiles. No credentials are required.
 Tools:
     get_settlement_share   — % and hectares of settlement within a radius (2019)
     get_settlement_growth  — settlement % per period 1985-2015 within a radius
+    get_settlement_tracker — new settlement per half-year 2017-2026 within a radius (WSF Tracker, 10 m)
     assess_land_take       — land-take rate, trend and infill vs sprawl (planning indicators)
 
 Usage:
@@ -62,6 +63,14 @@ WSF_EVO_TILE_TEMPLATE = os.getenv(
     "WSF_EVO_TILE_TEMPLATE", "WSFevolution_v1_{lon}_{lat}/WSFevolution_v1_{lon}_{lat}.tif"
 )
 TILE_SIZE_DEG = int(os.getenv("WSF_TILE_SIZE_DEG", "2"))
+
+# WSF Tracker is ONE global file (not tiles). Pixel value 0 = no settlement; values 1..20 are the
+# half-year in which settlement was first detected: 1 = 2016-07, 2 = 2017-01, ... 20 = 2026-01.
+WSF_TRACKER_URL = os.getenv(
+    "WSF_TRACKER_URL",
+    "https://download.geoservice.dlr.de/WSFTRACKER/files/WSF_Tracker_20160701-20260101.tif",
+)
+TRACKER_MAX_VALUE = 20
 
 SETTLEMENT_VALUE = 255
 EVO_FIRST_YEAR = 1985
@@ -381,6 +390,91 @@ def _land_take(latitude: float, longitude: float, radius_m: float) -> dict:
     }
 
 
+def _tracker_label(value: int) -> str:
+    """Pixel value 1..20 -> the date label DLR gives it (1 = 2016-07-01, 2 = 2017-01-01, ...)."""
+    months = 6 + 6 * (value - 1)  # months after 2016-01
+    return f"{2016 + months // 12}-{months % 12 + 1:02d}-01"
+
+
+def _tracker_counts(latitude: float, longitude: float, radius_m: float) -> tuple[np.ndarray, int, float]:
+    """Count Tracker pixels per value (index 0..20) inside the circle.
+
+    Returns (counts, pixels_in_circle, pixel_area_ha). Only the small window around the point is
+    downloaded from the single global file.
+    """
+    west, south, east, north = _bbox(latitude, longitude, radius_m)
+    cos_lat = math.cos(math.radians(latitude))
+    path = f"/vsicurl/{WSF_TRACKER_URL}" if WSF_TRACKER_URL.startswith(("http://", "https://")) else WSF_TRACKER_URL
+    with rasterio.Env(**_GDAL_ENV), rasterio.open(path) as src:
+        win = from_bounds(west, south, east, north, src.transform).round_offsets().round_lengths()
+        win = win.intersection(Window(0, 0, src.width, src.height))
+        data = src.read(1, window=win)
+        t = src.window_transform(win)
+    if data.size == 0:
+        return np.zeros(TRACKER_MAX_VALUE + 1, dtype=np.int64), 0, 0.0
+    rows, cols = np.indices(data.shape)
+    dx = np.radians(t.c + (cols + 0.5) * t.a - longitude) * EARTH_RADIUS_M * cos_lat
+    dy = np.radians(t.f + (rows + 0.5) * t.e - latitude) * EARTH_RADIUS_M
+    inside = dx * dx + dy * dy <= radius_m * radius_m
+    values = data[inside]
+    counts = np.bincount(values[values <= TRACKER_MAX_VALUE], minlength=TRACKER_MAX_VALUE + 1)
+    pixel_ha = (math.radians(abs(t.a)) * EARTH_RADIUS_M) ** 2 * cos_lat / 10_000
+    return counts, int(values.size), pixel_ha
+
+
+def _settlement_tracker(latitude: float, longitude: float, radius_m: float) -> dict:
+    counts, n_pixels, pixel_ha = _tracker_counts(latitude, longitude, radius_m)
+    if n_pixels == 0:
+        return _no_data_error(1)
+
+    circle_ha = math.pi * radius_m * radius_m / 10_000
+    ha = counts * pixel_ha
+    baseline_ha = float(ha[1])
+    half_years = [
+        {"first_detected": _tracker_label(v), "new_ha": round(float(ha[v]), 1)}
+        for v in range(2, TRACKER_MAX_VALUE + 1)
+    ]
+    new_ha = float(ha[2:].sum())
+    peak = max(half_years, key=lambda h: h["new_ha"]) if new_ha > 0 else None
+    total_ha = baseline_ha + new_ha
+
+    peak_text = (
+        f"The largest half-year was {peak['first_detected'][:7]} with {peak['new_ha']} ha "
+        "(single half-years can jump because of satellite image dates)."
+        if peak
+        else "No new settlement was detected."
+    )
+    summary = (
+        f"Before 2017, {round(baseline_ha, 1)} ha of this circle was already settled (existing, NOT new construction). "
+        f"From 2017-01 to 2026-01, {round(new_ha, 1)} ha of new settlement was detected. {peak_text} "
+        f"Settled area now: {round(total_ha, 1)} ha ({round(100 * total_ha / circle_ha, 1)}% of the circle). "
+        "Always state the already-existing part before the new part."
+    )
+
+    return {
+        "summary": summary,
+        "center": {"latitude": latitude, "longitude": longitude},
+        "radius_m": radius_m,
+        "total_area_ha": round(circle_ha, 1),
+        "settlement_already_present_at_start_ha": round(baseline_ha, 1),
+        "new_settlement_by_half_year": half_years,
+        "new_settlement_total_ha_2017_2026": round(new_ha, 1),
+        "settlement_now_ha": round(total_ha, 1),
+        "settlement_now_percent": round(100 * total_ha / circle_ha, 1),
+        "peak_half_year": peak,
+        "note": "Each pixel (10 m) is labelled with the half-year in which settlement was first detected. "
+        "Pixels labelled 2016-07 are treated as settlement that already existed when the Tracker begins "
+        "(an interpretation, not new construction in 2016-07). Individual half-years can jump because of "
+        "satellite image dates, so look at the overall trend rather than a single half-year. "
+        "The Tracker is 10 m; WSF Evolution (1985-2015) is ~30 m, so do not add the two series together "
+        "or compare their absolute levels directly.",
+        "data_range": "2016-07 to 2026-01",
+        "resolution_m": 10,
+        "source": "World Settlement Footprint Tracker, DLR",
+        "source_url": "https://geoservice.dlr.de/web/datasets/wsf_tracker",
+    }
+
+
 def _run_error(exc: Exception) -> str:
     if isinstance(exc, InputError):
         return json.dumps({"error": str(exc)})
@@ -495,6 +589,41 @@ async def assess_land_take(
     try:
         _validate(latitude, longitude, radius_m)
         result = await asyncio.to_thread(_land_take, latitude, longitude, radius_m)
+    except Exception as exc:
+        return _run_error(exc)
+    return json.dumps(result)
+
+
+@mcp.tool()
+async def get_settlement_tracker(
+    latitude: float,
+    longitude: float,
+    radius_m: float = 1000,
+) -> str:
+    """Show new settlement per half-year from 2017 to 2026 within a circular area, from DLR's WSF Tracker.
+
+    Use this for recent change: "how much has this area been built up since
+    2017?", "when did construction peak here?", "is development still going
+    on?". For the long history 1985-2015 use get_settlement_growth; for the
+    2019 extent use get_settlement_share. The Tracker (10 m) and Evolution
+    (~30 m) differ in resolution, so do not add or directly compare them.
+    If you only have a place name, geocode it first.
+
+    Args:
+        latitude: Latitude of the circle centre in decimal degrees (WGS84).
+        longitude: Longitude of the circle centre in decimal degrees (WGS84).
+        radius_m: Circle radius in metres, from 50 to 5000. Defaults to 1000.
+
+    Returns:
+        JSON with settlement_already_present_at_start_ha (existing when the
+        Tracker begins), new_settlement_by_half_year (hectares first detected
+        in each half-year 2017-01 to 2026-01), the total new hectares,
+        settlement_now_ha and percent, the peak half-year, and a note.
+        On failure, {"error": "..."}.
+    """
+    try:
+        _validate(latitude, longitude, radius_m)
+        result = await asyncio.to_thread(_settlement_tracker, latitude, longitude, radius_m)
     except Exception as exc:
         return _run_error(exc)
     return json.dumps(result)
