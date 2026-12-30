@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 from typing import Annotated
 
+from fastmcp import FastMCP
 from helper import (
     fectch_sentinel2,
     fetch_dem,
@@ -29,7 +30,6 @@ from helper import (
     fetch_sentinel3_syn_l2,
     fetch_sentinel5p_l2,
 )
-from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent
 
 mcp = FastMCP(
@@ -40,7 +40,6 @@ mcp = FastMCP(
         "Always pass bbox as [west, south, east, north] in WGS-84 decimal degrees. "
         "Dates are ISO-8601 strings: YYYY-MM-DD."
     ),
-    host="0.0.0.0", port=8000, stateless_http=True
 )
 
 # ---------------------------------------------------------------------------
@@ -503,5 +502,13 @@ if __name__ == "__main__":
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.settings.port = args.port
-        mcp.run(transport="streamable-http")
+        # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+        # stateless_http covers clients on MCP 2025-11-25 and earlier; later
+        # versions are always stateless.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=args.port,
+            path="/mcp",
+            stateless_http=True,
+        )

@@ -29,7 +29,7 @@ from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
-from mcp.server.lowlevel.server import request_ctx
+from fastmcp.server.dependencies import get_http_headers
 from oauthlib.oauth2 import BackendApplicationClient
 from requests_oauthlib import OAuth2Session
 
@@ -76,16 +76,10 @@ def _write_image(path: Path, image_bytes: bytes) -> tuple[str, int]:
 def _request_headers() -> dict[str, str]:
     """Return the current HTTP headers, or {} when the call has no request.
 
-    ``request_ctx`` is the context var MCP sets for the tool call. Starlette
-    stores header names in lower case. Stdio leaves the var unset.
+    Names are lowercase. ``include_all`` keeps every header, including ones
+    FastMCP hides by default. Stdio has no request, so this returns {}.
     """
-    try:
-        request = request_ctx.get().request
-    except LookupError:
-        return {}
-    if request is None or not hasattr(request, "headers"):
-        return {}
-    return {str(name).lower(): str(value) for name, value in request.headers.items()}
+    return get_http_headers(include_all=True)
 
 
 def _cdse_credentials() -> tuple[str, str]:

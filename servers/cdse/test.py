@@ -7,10 +7,10 @@ import sys
 import time
 from pathlib import Path
 
-import httpx
+import requests
 from dotenv import load_dotenv
-from mcp.client.session import ClientSession
-from mcp.client.streamable_http import streamable_http_client
+from fastmcp import Client
+from fastmcp.client.transports import StreamableHttpTransport
 
 load_dotenv()
 
@@ -276,52 +276,46 @@ async def main():
     passed = failed = 0
     try:
         deadline = time.monotonic() + 20
-        async with httpx.AsyncClient() as probe:
-            while time.monotonic() < deadline:
-                if proc.poll() is not None:
-                    raise RuntimeError(f"CDSE server exited {proc.returncode}")
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                raise RuntimeError(f"CDSE server exited {proc.returncode}")
+            try:
+                resp = requests.get(f"http://127.0.0.1:{port}/mcp", timeout=5)
+                if resp.status_code < 500:
+                    break
+            except requests.ConnectionError:
+                pass
+            await asyncio.sleep(0.3)
+        else:
+            raise TimeoutError("CDSE server did not start")
+
+        transport = StreamableHttpTransport(f"http://127.0.0.1:{port}/mcp", headers=headers)
+        async with Client(transport, timeout=120) as client:
+            tools = await client.list_tools()
+            available_tools = {t.name for t in tools}
+            print(info(f"Available tools: {', '.join(sorted(available_tools))}"))
+
+            for key, label, tool_name, kwargs in selected:
+                print(head(f"[{key}]  {label}"))
+
+                if tool_name not in available_tools:
+                    print(err(f"Tool '{tool_name}' not available — skipping"))
+                    failed += 1
+                    continue
+
+                t0 = time.perf_counter()
                 try:
-                    resp = await probe.get(f"http://127.0.0.1:{port}/mcp")
-                    if resp.status_code < 500:
-                        break
-                except httpx.ConnectError:
-                    await asyncio.sleep(0.3)
-            else:
-                raise TimeoutError("CDSE server did not start")
-
-        async with httpx.AsyncClient(headers=headers, timeout=httpx.Timeout(120)) as http:
-            async with streamable_http_client(
-                f"http://127.0.0.1:{port}/mcp",
-                http_client=http,
-            ) as (r, w, _):
-                async with ClientSession(r, w) as session:
-                    await session.initialize()
-
-                    tools = await session.list_tools()
-                    available_tools = {t.name for t in tools.tools}
-                    print(info(f"Available tools: {', '.join(sorted(available_tools))}"))
-
-                    for key, label, tool_name, kwargs in selected:
-                        print(head(f"[{key}]  {label}"))
-
-                        if tool_name not in available_tools:
-                            print(err(f"Tool '{tool_name}' not available — skipping"))
-                            failed += 1
-                            continue
-
-                        t0 = time.perf_counter()
-                        try:
-                            result = await session.call_tool(tool_name, kwargs)
-                            elapsed = time.perf_counter() - t0
-                            print(info(f"completed in {elapsed:.1f}s"))
-                            if _save_result(result, key):
-                                passed += 1
-                            else:
-                                failed += 1
-                        except Exception as exc:
-                            elapsed = time.perf_counter() - t0
-                            print(err(f"FAILED after {elapsed:.1f}s: {exc}"))
-                            failed += 1
+                    result = await client.call_tool(tool_name, kwargs)
+                    elapsed = time.perf_counter() - t0
+                    print(info(f"completed in {elapsed:.1f}s"))
+                    if _save_result(result, key):
+                        passed += 1
+                    else:
+                        failed += 1
+                except Exception as exc:
+                    elapsed = time.perf_counter() - t0
+                    print(err(f"FAILED after {elapsed:.1f}s: {exc}"))
+                    failed += 1
     finally:
         if proc.poll() is None:
             proc.terminate()
