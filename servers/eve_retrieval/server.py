@@ -114,6 +114,9 @@ async def retrieve(
     retrieval, searches the specified collections, and returns all matching
     documents with relevance scores.
 
+    Returns JSON string containing retrieved_docs, latencies, original_query,
+    and requery (the rewritten query used for retrieval).
+
     Args:
         query: The search query.
         year: Optional year filter (list of integers).
@@ -125,10 +128,6 @@ async def retrieve(
         max_new_tokens: Token budget for rewrite generation (100–100000).
         public_collections: Public collection names to include in retrieval.
         private_collections: Private collection IDs to include in retrieval.
-
-    Returns:
-        JSON string containing retrieved_docs, latencies, original_query,
-        and requery (the rewritten query used for retrieval).
     """
     if _resolve_eve_token() is None:
         return json.dumps({"error": ("EVE token not set. Send X-EVE-Token or set EVE_API_KEY to an eve_ API key.")})
