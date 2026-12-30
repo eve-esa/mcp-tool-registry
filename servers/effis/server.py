@@ -1197,6 +1197,11 @@ async def geocode_place(
 
     Uses the OpenStreetMap Nominatim API (free, no API key required).
 
+    Returns JSON with the top result's bbox string (ready to pass to other tools)
+    and all candidate matches. If a geodesic buffer crosses the
+    antimeridian, the result includes ``bboxes`` (both halves) and
+    ``antimeridian_split``.
+
     Args:
         place_name: Name of the place to geocode (e.g. "Greece",
                     "Athens", "Evia island", "Peloponnese").
@@ -1205,12 +1210,6 @@ async def geocode_place(
                     fixed degrees-per-km approximation. A buffer that crosses
                     ±180° is split into two boxes.
         limit:      Maximum number of candidate results to return (default 5).
-
-    Returns:
-        JSON with the top result's bbox string (ready to pass to other tools)
-        and all candidate matches. If a geodesic buffer crosses the
-        antimeridian, the result includes ``bboxes`` (both halves) and
-        ``antimeridian_split``.
     """
     logger.info("Geocoding place: %s", place_name)
 
@@ -1652,6 +1651,11 @@ async def get_effis_burnt_areas(
     The default bbox is Europe ("-18,27,42,72"). A fire outside it is excluded.
     For the whole EFFIS extent use bbox="-30,27,45,72".
 
+    Returns JSON with fires (largest first), matched_total, truncated, and filters.
+    Each fire has bbox, area_ha, country, province, commune, firedate,
+    land_cover percentages, and natura2000_pct. Polygons are a GeoJSON
+    file named in geojson_path. The platform attaches that file.
+
     Args:
         bbox: "west,south,east,north" in degrees.
         max_features: How many of the largest fires to return (1 to 100).
@@ -1680,12 +1684,6 @@ async def get_effis_burnt_areas(
             land_cover is set. Pass 0 to keep any share above zero.
         min_natura2000_pct: Minimum percent of the fire inside Natura 2000
             (EFFIS field PERCNA2K).
-
-    Returns:
-        JSON with fires (largest first), matched_total, truncated, and filters.
-        Each fire has bbox, area_ha, country, province, commune, firedate,
-        land_cover percentages, and natura2000_pct. Polygons are a GeoJSON
-        file named in geojson_path. The platform attaches that file.
     """
     try:
         query, limit, capped = _parse_fire_query(
@@ -2762,6 +2760,18 @@ async def compute_metrics(
     restricted to fire-affected pixels identified via a burn mask.
     Includes NDVI recovery analysis at the specified post-fire months.
 
+    Returns compact JSON. On success, ok is true. On domain failure, ok is false with
+    error_type (cdse_auth, invalid_bbox, invalid_fire_date, unknown_metric,
+    burn_mask_unavailable) and error (sentence for the user). Tell the user
+    spectral metrics were not computed and quote error when ok is false.
+    A "warnings" list may be present even when ok is true — e.g. one phase
+    had zero usable scenes after catalog search/AOI screening, so that
+    phase's observations and images are empty while the other phase and
+    the burn mask may still be fine. Surface these warnings to the user.
+    Plots, the recovery CSV, the full metrics JSON, and at most 99
+    per-scene visualization images are written as files. Their absolute
+    paths are listed under "files". The platform attaches those files.
+
     Args:
         bbox: Bounding box "west,south,east,north" (lon/lat).
         fire_date: Date of the fire event (YYYY-MM-DD).
@@ -2776,19 +2786,6 @@ async def compute_metrics(
         min_aoi_coverage: Min fraction (0-1) of valid pixels across the *whole requested bbox* after SCL screening (default 0.5). This is the AOI-level cloud-rejection rule: applied first as a cheap pre-screen of catalog candidates (before any per-metric raster download), then again on the pre/post-fire composites used to build the burn mask and on each per-scene observation, independent of where the burn mask falls.
         burn_threshold: dNBR cutoff for the binary burn mask (default 0.10). Not a severity class.
         recovery_months: Months after fire for NDVI₂ / VRR (default [12,24,36,48]). Each date uses a ±1 month median composite. Future months are auto-skipped. Pass [] to skip. Only used when "regrowth" is in metrics.
-
-    Returns:
-        Compact JSON. On success, ok is true. On domain failure, ok is false with
-        error_type (cdse_auth, invalid_bbox, invalid_fire_date, unknown_metric,
-        burn_mask_unavailable) and error (sentence for the user). Tell the user
-        spectral metrics were not computed and quote error when ok is false.
-        A "warnings" list may be present even when ok is true — e.g. one phase
-        had zero usable scenes after catalog search/AOI screening, so that
-        phase's observations and images are empty while the other phase and
-        the burn mask may still be fine. Surface these warnings to the user.
-        Plots, the recovery CSV, the full metrics JSON, and at most 99
-        per-scene visualization images are written as files. Their absolute
-        paths are listed under "files". The platform attaches those files.
     """
 
     if recovery_months is None:
