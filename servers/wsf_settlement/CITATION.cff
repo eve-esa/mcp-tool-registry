@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: If you use this MCP server, please cite it using the metadata from this file.
+type: software
+title: World Settlement Footprint MCP Server
+abstract: >-
+  MCP server that tells an agent how much of an area is human settlement today
+  (WSF 2019, 10 m) and how it grew from 1985 to 2015 (WSF Evolution, about 30 m),
+  with planning indicators on land take. It reads only the pixels around the
+  requested point from DLR's public GeoTIFF tiles and needs no credentials.
+authors:
+  - given-names: Raima
+    alias: raima2001
+keywords:
+  - mcp
+  - settlement
+  - land-take
+  - earth-observation
+license: Apache-2.0
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/servers/wsf_settlement
