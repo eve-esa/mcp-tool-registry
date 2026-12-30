@@ -308,6 +308,16 @@ async def climate_anomaly(
     period is compared with the same calendar window in every baseline year
     (default 1991-2020, the WMO standard normal), using ERA5 reanalysis data.
 
+    Returns JSON with, for mean temperature (°C), mean daily maximum temperature (°C)
+    and total precipitation (mm): the period value, the baseline mean,
+    the anomaly, a z-score, the percentile within the baseline and, for
+    precipitation, the percent of normal. Includes a provenance block.
+    ``chart`` describes a PNG with one bar per baseline year for the same
+    window (temperature and precipitation anomalies, this period outlined).
+    The axis names that window, so a bar is not read as the whole year.
+    ``chart`` has name, path, mime_type and bytes. Show it in the answer
+    as a markdown image of ``chart.path``.
+
     Args:
         start_date:  First day of the period, YYYY-MM-DD.
         end_date:    Last day of the period, YYYY-MM-DD (at most 366 days after
@@ -319,17 +329,6 @@ async def climate_anomaly(
                      its centre is used.
         baseline_start_year: First year of the reference climate (default 1991).
         baseline_end_year:   Last year of the reference climate (default 2020).
-
-    Returns:
-        JSON with, for mean temperature (°C), mean daily maximum temperature (°C)
-        and total precipitation (mm): the period value, the baseline mean,
-        the anomaly, a z-score, the percentile within the baseline and, for
-        precipitation, the percent of normal. Includes a provenance block.
-        ``chart`` describes a PNG with one bar per baseline year for the same
-        window (temperature and precipitation anomalies, this period outlined).
-        The axis names that window, so a bar is not read as the whole year.
-        ``chart`` has name, path, mime_type and bytes. Show it in the answer
-        as a markdown image of ``chart.path``.
     """
     try:
         lat, lon, how = climate.resolve_location(latitude, longitude, geometry)
@@ -413,6 +412,11 @@ async def drought_index(
     Negative values are drier than normal: -1 to -1.5 moderately dry,
     -1.5 to -2 severely dry, below -2 extremely dry.
 
+    Returns JSON with SPI and SPEI per scale (value, index, McKee class, risk
+    level), hot days in the last 90 days compared with what is normal
+    there, an overall risk_level ("low", "medium" or "high") and a
+    provenance block.
+
     Args:
         latitude:  Latitude in decimal degrees (WGS84). Use with longitude.
         longitude: Longitude in decimal degrees (WGS84).
@@ -427,12 +431,6 @@ async def drought_index(
                    reservoirs and groundwater.
         baseline_start_year: First year of the reference climate (default 1991).
         baseline_end_year:   Last year of the reference climate (default 2020).
-
-    Returns:
-        JSON with SPI and SPEI per scale (value, index, McKee class, risk
-        level), hot days in the last 90 days compared with what is normal
-        there, an overall risk_level ("low", "medium" or "high") and a
-        provenance block.
     """
     try:
         lat, lon, how = climate.resolve_location(latitude, longitude, geometry)
@@ -504,6 +502,12 @@ async def drought_history(
     (-1), severely (-1.5) and extremely (-2) dry thresholds. The chart draws
     SPEI as bars coloured by drought class and SPI as a line.
 
+    Returns JSON with ``series`` (one entry per month: month, spei, spi, McKee
+    class), a summary (latest values, months in drought, driest month in
+    the same shape as a series entry) and a provenance block. ``chart``
+    describes the PNG: name, path, mime_type and bytes. Show it in the
+    answer as a markdown image of ``chart.path``.
+
     Args:
         latitude:  Latitude in decimal degrees (WGS84). Use with longitude.
         longitude: Longitude in decimal degrees (WGS84).
@@ -518,13 +522,6 @@ async def drought_history(
         months:    How many months of history, 12-120 (default 36).
         baseline_start_year: First year of the reference climate (default 1991).
         baseline_end_year:   Last year of the reference climate (default 2020).
-
-    Returns:
-        JSON with ``series`` (one entry per month: month, spei, spi, McKee
-        class), a summary (latest values, months in drought, driest month in
-        the same shape as a series entry) and a provenance block. ``chart``
-        describes the PNG: name, path, mime_type and bytes. Show it in the
-        answer as a markdown image of ``chart.path``.
     """
     try:
         lat, lon, how = climate.resolve_location(latitude, longitude, geometry)
