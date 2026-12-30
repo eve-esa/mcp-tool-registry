@@ -1,9 +1,8 @@
-# mcp is pinned: 2.x dropped the vendored mcp.server.fastmcp module (FastMCP was
-# renamed MCPServer). server.py imports it, so an unpinned mcp breaks the build.
-mcp[cli]==1.27.0
+# fastmcp 4 serves MCP 2026-07-28 and the earlier session-based versions.
+fastmcp==4.1.8
 qdrant-client>=1.9.0
-# sentence-transformers is pinned for the same reason mcp is, one level out. The
-# Dockerfile installs torch==2.13.0+cpu from the PyTorch CPU index first, and then
+# sentence-transformers is pinned so a later release cannot pull a newer torch.
+# The Dockerfile installs torch==2.13.0+cpu from the PyTorch CPU index first, and then
 # runs this file against plain PyPI. 5.7.0 asks for torch>=1.11.0, so the CPU build
 # survives; the day a release asks for torch>2.13.0, pip would swap in the fat PyPI
 # wheel that bundles CUDA and put the image back over the 2048 MB AgentCore quota.
