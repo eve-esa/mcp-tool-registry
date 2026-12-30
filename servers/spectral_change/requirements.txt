@@ -1,0 +1,11 @@
+# Spectral Change MCP Server - Dependencies
+# fastmcp is pinned. The launcher imports fastmcp.FastMCP and attaches
+# OutputFilesMiddleware. 4.1.8 brings mcp 2.x, which dropped mcp.server.fastmcp.
+fastmcp==4.1.8
+httpx>=0.27.0
+python-dotenv>=1.0.0
+numpy>=1.24.0
+tifffile>=2023.7.0
+spyndex>=0.6.0
+matplotlib>=3.8.0
+scipy>=1.11.0

@@ -37,6 +37,7 @@ from botocore.exceptions import ClientError
 DEFAULT_HEADER_ALLOWLIST: dict[str, list[str]] = {
     "cdse": ["X-CDSE-Client-Id", "X-CDSE-Client-Secret"],
     "effis": ["X-CDSE-Client-Id", "X-CDSE-Client-Secret"],
+    "spectral_change": ["X-CDSE-Client-Id", "X-CDSE-Client-Secret"],
     "serpapi": ["X-API-Key"],
     "eve_retrieval": ["X-EVE-Token"],
 }
