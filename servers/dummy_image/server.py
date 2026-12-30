@@ -8,7 +8,7 @@ render) without any external dependency.
 import base64
 from io import BytesIO
 
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 from mcp.types import ImageContent
 from PIL import Image
 
@@ -16,7 +16,7 @@ from PIL import Image
 # to a different microVM, so the server cannot depend on the stateful
 # streamable-http session handshake (a stateful server answers every external
 # request with 421 Misdirected Request through the AgentCore adapter).
-mcp = FastMCP("dummy image", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("dummy image")
 
 
 @mcp.tool()
@@ -39,9 +39,16 @@ def get_sample_image(color: str = "blue", size: int = 512) -> ImageContent:
     return ImageContent(
         type="image",
         data=img_base64,
-        mimeType="image/png",
+        mime_type="image/png",
     )
 
 
 if __name__ == "__main__":
-    mcp.run(transport="streamable-http")
+    # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+    mcp.run(
+        transport="streamable-http",
+        host="0.0.0.0",
+        port=8000,
+        path="/mcp",
+        stateless_http=True,
+    )
