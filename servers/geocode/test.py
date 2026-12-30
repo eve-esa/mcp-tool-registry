@@ -12,7 +12,6 @@ client = Client(transport)
 
 async def main():
     async with client:
-        await client.ping()
         tools = await client.list_tools()
         print("Tools:", [t.name for t in tools])
         result = await client.call_tool("geocode_place", {
