@@ -22,9 +22,10 @@ Requirements:
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 
-from mcp.server.fastmcp import FastMCP
+from fastmcp import FastMCP
 
 _SERVER_DIR = Path(__file__).resolve().parent
 
@@ -35,12 +36,16 @@ COLLECTION = "esa_moocs"
 EMBED_MODEL = "nasa-impact/nasa-smd-ibm-st-v2"
 RERANK_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
-mcp = FastMCP("ESA MOOCs RAG", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("ESA MOOCs RAG")
 
 _embedder = None
 _reranker = None
 _qdrant = None
 
+# FastMCP runs sync tools in worker threads. When two first calls load the models
+# at the same time, the weights end up with mixed dtypes and searches fail, so
+# searches take turns.
+_search_lock = threading.Lock()
 
 def _get_embedder():
     global _embedder
@@ -121,19 +126,17 @@ def search_moocs(query: str, top_k: int = 5) -> str:
 
     Returns the top matching transcript chunks with their source title and
     content. Use this for questions about Earth Observation concepts covered
-    in educational courses.
+    in educational courses. Chunks are ranked and include a relevance score.
 
     Args:
         query: Natural-language question or topic to search for.
         top_k: Number of results to return (default 5).
-
-    Returns:
-        Ranked transcript chunks with title and relevance score.
     """
     logger.info("search_moocs: query=%r top_k=%d", query, top_k)
     try:
-        candidates = _retrieve(query, top_k=20)
-        top = _rerank(query, candidates, top_k=top_k)
+        with _search_lock:
+            candidates = _retrieve(query, top_k=20)
+            top = _rerank(query, candidates, top_k=top_k)
         return _format(top)
     except Exception as e:
         logger.error("search_moocs error: %s", e, exc_info=True)
@@ -150,9 +153,16 @@ if __name__ == "__main__":
 
     _ensure_ingested()
 
-    mcp.settings.port = args.port
-
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+        # stateless_http covers clients on MCP 2025-11-25 and earlier; later
+        # versions are always stateless.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=args.port,
+            path="/mcp",
+            stateless_http=True,
+        )
