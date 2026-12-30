@@ -1,5 +1,8 @@
 name: Deploy eve_retrieval (multi-env)
 
+# A push to main deploys dev only. Staging and prod are promoted by hand: run
+# this workflow on main (Run workflow) and pick the environment. The run deploys
+# the commit at the head of main, so check on dev that this commit works first.
 on:
   push:
     branches: [main]
@@ -9,15 +12,15 @@ on:
       - "!servers/eve_retrieval/CITATION.cff"
       - "shared/**"
   # Changes to scripts/deploy_server.py or to this workflow do not redeploy
-  # eve_retrieval to every environment: they apply at its next deploy. To apply
-  # them now, run this workflow by hand (Run workflow) and pick an environment.
+  # eve_retrieval: they apply at its next deploy. To apply them now, run this
+  # workflow by hand (Run workflow) and pick an environment.
   workflow_dispatch:
     inputs:
       env:
         description: "Environment to deploy (or all)"
         type: choice
-        options: [all, dev, staging, prod]
-        default: all
+        options: [dev, staging, prod, all]
+        default: dev
 
 permissions:
   id-token: write
@@ -35,14 +38,17 @@ jobs:
     steps:
       - name: Select target environments
         id: set
+        env:
+          # Empty on a push.
+          TARGET: ${{ inputs.env }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.env }}" != "all" ] && [ -n "${{ github.event.inputs.env }}" ]; then
-            echo 'envs=["${{ github.event.inputs.env }}"]' >> "$GITHUB_OUTPUT"
-            echo "Manual trigger: deploying ${{ github.event.inputs.env }}"
-          else
-            echo 'envs=["dev","staging","prod"]' >> "$GITHUB_OUTPUT"
-            echo "Deploying all environments: dev, staging, prod"
-          fi
+          case "${TARGET:-dev}" in
+            all) envs='["dev","staging","prod"]' ;;
+            dev|staging|prod) envs="[\"${TARGET:-dev}\"]" ;;
+            *) echo "::error::Unknown environment: $TARGET"; exit 1 ;;
+          esac
+          echo "envs=$envs" >> "$GITHUB_OUTPUT"
+          echo "Deploying: $envs"
 
   build:
     runs-on: ubuntu-latest
