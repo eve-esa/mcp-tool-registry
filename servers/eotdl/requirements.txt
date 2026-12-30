@@ -1,4 +1,4 @@
-fastmcp==3.2.4
+# fastmcp 4 serves MCP 2026-07-28 and the earlier session-based versions.
+fastmcp==4.1.8
 httpx==0.28.1
-mcp==1.27.0
 python-dotenv==1.2.2

@@ -1,8 +1,7 @@
-from fastmcp import Client
+from fastmcp import Client, FastMCP
 from fastmcp.client.transports import StreamableHttpTransport
-from mcp.server.fastmcp import FastMCP
 
-mcp = FastMCP("EOTDL Server", host="0.0.0.0", port=8000, stateless_http=True)
+mcp = FastMCP("EOTDL Server")
 
 transport = StreamableHttpTransport(
     url="https://mcp.eotdl.com/",
@@ -13,9 +12,11 @@ client = Client(transport)
 async def eotdl_search(query: str) -> str:
     """
     Search for datasets, models, and pipelines in the EOTDL (https://www.eotdl.com/).
+
+    Returns a formatted string of relevant documents.
+
     Args:
         query: Query string for the retrieval
-    :return: Formatted string of relevant documents
     """
     async with client:
         result = await client.call_tool("eotdl_search", {
@@ -41,4 +42,13 @@ if __name__ == "__main__":
     if args.transport == "stdio":
         mcp.run(transport="stdio")
     else:
-        mcp.run(transport="streamable-http")
+        # AgentCore calls the container on 0.0.0.0, port=8000, path /mcp.
+        # stateless_http covers clients on MCP 2025-11-25 and earlier; later
+        # versions are always stateless.
+        mcp.run(
+            transport="streamable-http",
+            host="0.0.0.0",
+            port=8000,
+            path="/mcp",
+            stateless_http=True,
+        )
