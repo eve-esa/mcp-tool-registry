@@ -3,11 +3,12 @@ message: If you use this MCP server, please cite it using the metadata from this
 type: software
 title: Water Quality MCP Server
 abstract: >-
-  MCP server for screening water quality at a place and date. It estimates
-  turbidity (NDTI) and chlorophyll-a (NDCI) from Sentinel-2 via Microsoft
-  Planetary Computer, compares against a baseline or a natural-disaster event,
-  lists nearby EEA bathing-water classifications, searches local news, and
-  resolves natural-language dates.
+  MCP server for satellite water-quality indicators at a place and date. It
+  estimates turbidity (NDTI) and chlorophyll-a (NDCI) from Sentinel-2 via
+  Microsoft Planetary Computer, and compares one day with the same weeks in
+  earlier years, or the water before and after an event such as a flood. It also
+  lists official bathing-water classifications in Europe and USGS station
+  measurements in the USA.
 authors:
   - given-names: Raima
     family-names: Afra
