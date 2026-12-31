@@ -133,7 +133,7 @@ USGS_TIMEOUT_S = 25
 USGS_RADIUS_KM = 25.0
 USGS_LOOKBACK_DAYS = 60
 USGS_MAX_STATIONS = 3
-USGS_LIMIT = 1000
+USGS_LIMIT = 10000  # rows per page; the rows are not sorted by date, so every page must be read
 USGS_USER_AGENT = "eve-water-quality-mcp/0.1 (satellite water quality screening)"
 USGS_SOURCE = "USGS Water Data APIs, daily values (api.waterdata.usgs.gov/ogcapi, public domain)"
 # USGS parameter code -> name; daily statistic preference: mean (00003), median (00008), then any.
@@ -924,20 +924,35 @@ def _in_usgs_area(lat: float, lon: float) -> bool:
     return any(s <= lat <= n and w <= lon <= e for s, n, w, e in USGS_BOXES)
 
 
-async def _usgs_get(client: httpx.AsyncClient, params: dict) -> dict:
+async def _usgs_get(client: httpx.AsyncClient, url: str, params: dict | None) -> dict:
     """GET on the USGS API; one retry after a pause on 429. The optional key goes in a header."""
     headers = {"User-Agent": USGS_USER_AGENT}
     key = os.environ.get("USGS_API_KEY")
     if key:
         headers["X-Api-Key"] = key
     for attempt in (0, 1):
-        resp = await client.get(USGS_DAILY_URL, params=params, headers=headers)
+        resp = await client.get(url, params=params, headers=headers)
         if resp.status_code == 429 and attempt == 0:
             await asyncio.sleep(3)
             continue
         resp.raise_for_status()
         return resp.json()
     raise RuntimeError("unreachable")
+
+
+async def _usgs_rows(client: httpx.AsyncClient, params: dict) -> list[dict]:
+    """All rows of a USGS query, following the "next" links. A failed page fails the query: no partial result."""
+    rows: list[dict] = []
+    url: str | None = USGS_DAILY_URL
+    query: dict | None = params
+    while url:
+        data = await _usgs_get(client, url, query)
+        rows.extend(data.get("features") or [])
+        url = next((link.get("href") for link in data.get("links") or [] if link.get("rel") == "next"), None)
+        if url and not url.startswith(f"{USGS_DAILY_URL}?"):
+            raise ValueError("unexpected next-page link")  # the key must only go to the USGS API
+        query = None  # the next link already carries the query
+    return rows
 
 
 def _usgs_pick(features: list[dict], lat: float, lon: float) -> dict[str, dict]:
@@ -991,7 +1006,7 @@ async def _field_measurements(client: httpx.AsyncClient, lat: float, lon: float,
     bbox = f"{lon - dlon:.5f},{lat - dlat:.5f},{lon + dlon:.5f},{lat + dlat:.5f}"
 
     async def one(code: str) -> list[dict]:
-        data = await _usgs_get(
+        return await _usgs_rows(
             client,
             {
                 "f": "json",
@@ -1001,7 +1016,6 @@ async def _field_measurements(client: httpx.AsyncClient, lat: float, lon: float,
                 "parameter_code": code,
             },
         )
-        return data.get("features") or []
 
     try:
         results = await asyncio.wait_for(asyncio.gather(*(one(c) for c in USGS_PARAMETERS)), USGS_TIMEOUT_S)

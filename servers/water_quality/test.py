@@ -363,6 +363,27 @@ def test_offline() -> None:
     assert "error" in asyncio.run(run_usgs(lambda request: httpx.Response(500)))
     none_found = asyncio.run(run_usgs(lambda request: httpx.Response(200, json={"features": []})))
     assert none_found["stations"] == [] and "No USGS station" in none_found["note"], none_found
+
+    # More rows than one page: the newest value is on page 2, and an incomplete read is an error, not an old value
+    def usgs_paged(next_href, page_2_status=200):
+        def handler(request: httpx.Request) -> httpx.Response:
+            query = request.url.params
+            if query.get("cursor") == "p2":
+                newest = usgs_feature("USGS-A", "00010", "2026-12-20", "0.4", "degC", "00003", -81.70, 41.50)
+                return httpx.Response(page_2_status, json={"features": [newest], "links": []})
+            if query["parameter_code"] != "00010":
+                return httpx.Response(200, json={"features": [], "links": [{"rel": "self", "href": "x"}]})
+            links = [{"rel": "next", "href": next_href}]
+            return httpx.Response(200, json={"features": usgs_data["00010"], "links": links})
+
+        return handler
+
+    page_2 = f"{server.USGS_DAILY_URL}?cursor=p2&parameter_code=00010"
+    paged = asyncio.run(run_usgs(usgs_paged(page_2)))
+    temp = paged["stations"][0]["measurements"]["water_temperature"]
+    assert (temp["value"], temp["date"]) == (0.4, "2026-12-20"), temp
+    assert "error" in asyncio.run(run_usgs(usgs_paged(page_2, page_2_status=500)))
+    assert "error" in asyncio.run(run_usgs(usgs_paged("https://example.com/?cursor=p2")))
     server.os.environ["USGS_API_KEY"] = "test-key"
     try:
         asyncio.run(run_usgs(lambda request: httpx.Response(200, json={"features": []})))
