@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: If you use this skill, please cite it using the metadata from this file.
+type: software
+title: Burn severity
+abstract: >-
+  Assess wildfire burn severity from EFFIS burnt-area perimeters and
+  Sentinel-2 burn metrics (dNBR, NBR, NDVI), with reproducible severity
+  classes, approximate areas, data-quality checks and uncertainty notes.
+authors:
+  - alias: MitchelldeVrees
+keywords:
+  - earth-observation
+  - agent-skill
+  - wildfire
+  - effis
+  - sentinel-2
+license: Apache-2.0
+repository-code: https://github.com/eve-esa/mcp-tool-registry/tree/main/skills/burn-severity
